@@ -2,7 +2,7 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import { api } from '@/lib/api';
 import { detachedName, inIde, isDetached, whenIde } from '@/lib/builder-route';
 import * as DevOverlay from '@/lib/dev-overlay';
-import type { Message } from '@/lib/messages';
+import { send } from '@/lib/messages';
 import * as SseDebugger from '@/lib/sse-debugger';
 import { frameScheduler } from '@/lib/frame';
 import { watchLocal } from '@/lib/watch-storage';
@@ -48,6 +48,19 @@ function button(minimize: HTMLButtonElement, attribute: string, label: string, s
 function workArea() {
   const area = screen as Screen & { availLeft?: number; availTop?: number };
   return { left:area.availLeft ?? 0, top:area.availTop ?? 0, width:screen.availWidth, height:screen.availHeight };
+}
+
+// A short notice at the bottom of the page, for a button that could not do what it says. One at a time;
+// it goes after eight seconds or on a click.
+function notice(text: string) {
+  document.querySelector('[data-unqlock-notice]')?.remove();
+  const shown = document.createElement('div');
+  shown.setAttribute('data-unqlock-notice', '');
+  shown.setAttribute('role', 'alert');
+  shown.textContent = text;
+  const timer = setTimeout(() => shown.remove(), 8000);
+  shown.addEventListener('click', () => { clearTimeout(timer); shown.remove(); });
+  document.body.append(shown);
 }
 
 // Lucide's bug icon, for Open in Unqlock debugger.
@@ -96,7 +109,13 @@ export default defineContentScript({
     // Server-Side Execute opens Unqlock's window. Not in a detached copy, which shows only the overlay.
     const replaceAttribute = 'data-unqlock-sse-replace';
     const replacing = () => options.debugger && options.replace && !isDetached();
-    const openDebugger = () => { api.runtime.sendMessage({ type:'sse.open', ...workArea() } satisfies Message<'sse.open'>).catch(() => {}); };
+    // A failure is shown on the page; swallowed, a click that opened nothing gave no clue why.
+    const openDebugger = () => {
+      send({ type:'sse.open', ...workArea() }, 'Unqlock could not open its SSE debugger.').catch((error: Error | undefined) => {
+        // An update leaves this copy of the script cut off from the extension until the tab reloads.
+        notice(/context invalidated/i.test(error?.message || '') ? 'Unqlock was updated. Reload this tab to open its SSE debugger.' : error?.message || 'Unqlock could not open its SSE debugger.');
+      });
+    };
     // Caught on the window in the capture phase, before React's root listener sees the click.
     function serverSideExecute(event: MouseEvent) {
       if (!replacing() || !inIde()) return;

@@ -197,12 +197,17 @@ export default defineBackground(() => {
   // It opens maximized. A browser that refuses a maximized popup gets the screen's work area the page reported.
   // The map of windows is read and written through the background's queue, so two at once lose nothing.
   const readWindows = async () => ((await api.storage.session.get(debuggerWindows))[debuggerWindows] || {}) as Record<string, number>;
-  async function openDebugger(tabId: number, screen: Record<string, unknown>) {
+  async function openDebugger(tabId: number, screen: Record<string, unknown>, sourceWindow?: number) {
     const windows = await readWindows();
     const existing = windows[tabId];
     if (existing !== undefined) {
       let focused = false;
-      try { await api.windows.update(existing, { focused:true }); focused = true; } catch {}
+      try {
+        // Focus alone leaves a minimized window in the Dock or taskbar, so a click would seem to do nothing.
+        const current = await api.windows.get(existing);
+        await api.windows.update(existing, current.state === 'minimized' ? { state:'maximized', focused:true } : { focused:true });
+        focused = true;
+      } catch {}
       if (focused) {
         // The window stays on its module as the tab moves; asking again brings it to the tab's.
         try { await api.runtime.sendMessage({ type:'sse.follow', tab:tabId }); } catch {}
@@ -212,11 +217,24 @@ export default defineBackground(() => {
     const url = api.runtime.getURL(SseDebugger.page) + '?tab=' + tabId;
     const number = (value: unknown, minimum: number) => typeof value === 'number' && Number.isFinite(value) && value >= minimum ? Math.round(value) : undefined;
     const width = number(screen.width, 480), height = number(screen.height, 480), left = number(screen.left, -100000), top = number(screen.top, -100000);
-    const created = await api.windows.create({ url, type:'popup', state:'maximized' }).catch(() => api.windows.create({
-      url, type:'popup', width:width ?? SseDebugger.size.width, height:height ?? SseDebugger.size.height,
-      ...(width !== undefined && left !== undefined ? { left } : {}), ...(height !== undefined && top !== undefined ? { top } : {})
-    }));
-    if (created?.id !== undefined) await api.storage.session.set({ [debuggerWindows]:{ ...await readWindows(), [tabId]:created.id } });
+    // macOS gives a full-screen window its own Space, and a normal window opened from it lands on another one,
+    // out of sight. From a full-screen builder the debugger opens full screen too, which macOS shows at once.
+    const source = sourceWindow === undefined ? undefined : await api.windows.get(sourceWindow).catch(() => undefined);
+    // Each attempt is tried in turn: a browser may refuse a state, and bounds off every screen.
+    const attempts: Parameters<typeof api.windows.create>[0][] = [
+      ...(source?.state === 'fullscreen' ? [{ url, type:'popup' as const, state:'fullscreen' as const }] : []),
+      { url, type:'popup', state:'maximized' },
+      { url, type:'popup', width:width ?? SseDebugger.size.width, height:height ?? SseDebugger.size.height,
+        ...(width !== undefined && left !== undefined ? { left } : {}), ...(height !== undefined && top !== undefined ? { top } : {}) },
+      { url, type:'popup' }
+    ];
+    let created: { id?: number } | undefined;
+    let failure: unknown;
+    for (const options of attempts) {
+      try { created = await api.windows.create(options); break; } catch (error) { failure = error; }
+    }
+    if (!created) throw new Error('The browser would not open the Unqlock SSE debugger window: ' + ((failure as Error)?.message || 'unknown error') + '.');
+    if (created.id !== undefined) await api.storage.session.set({ [debuggerWindows]:{ ...await readWindows(), [tabId]:created.id } });
   }
   api.windows?.onRemoved?.addListener(windowId => {
     serial(async () => {
@@ -289,7 +307,7 @@ export default defineBackground(() => {
       if (!sender.tab?.id || !onUnqork(topPage(sender))) return;
       return reply(respond, (async () => {
         if (!(await overlayOptions()).debugger) throw new Error('The Unqlock SSE debugger is off.');
-        await serial(() => openDebugger(sender.tab!.id!, { width:message.width, height:message.height, left:message.left, top:message.top }));
+        await serial(() => openDebugger(sender.tab!.id!, { width:message.width, height:message.height, left:message.left, top:message.top }, sender.tab!.windowId));
         return { ok:true };
       })());
     }

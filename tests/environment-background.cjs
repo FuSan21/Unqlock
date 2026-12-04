@@ -19,6 +19,12 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     const closedWindows = new Set();
     let windowCount = 50;
     let refuseMaximized = false;
+    // Plain popups too, with or without bounds, as when every attempt fails.
+    let refuseAll = false;
+    // Sized popups, as Chrome refuses bounds mostly off every screen.
+    let refuseBounds = false;
+    // Window states by ID, for windows.get; the builder's window is 1.
+    const windowStates = { 1:'normal' };
     let openTabs = [];
     const injected = [];
     let floating;
@@ -94,10 +100,13 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
       action:{ openPopup:async options => { popupCalls.push(options); } },
       windows:{
         create:async options => {
+          if (refuseAll) throw new Error('Window creation failed');
           if (options.state && refuseMaximized) throw new Error('Invalid value for state');
+          if (options.width !== undefined && refuseBounds) throw new Error('Invalid value for bounds');
           popupWindows.push(options);
           return { id:++windowCount };
         },
+        get:async id => { if (closedWindows.has(id) || !(id in windowStates || id > 50)) throw new Error('No window with id: ' + id); return { id, state:windowStates[id] || 'normal' }; },
         update:async (id, options) => { if (closedWindows.has(id)) throw new Error('No window with id: ' + id); focused.push([id, options]); },
         onRemoved:event('removed-window')
       }
@@ -379,7 +388,7 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     assert.deepEqual(overlayScripts(), ['unqlock-dev-overlay']);
 
     // Open in Unqlock debugger: one window per builder tab, maximized; a second click focuses it.
-    const builder = { url:'https://first-staging.unqork.io/ide/builder/workspaces/w/modules/646125c9ce236b1c9e80986d', frameId:0, tab:{ id:9 } };
+    const builder = { url:'https://first-staging.unqork.io/ide/builder/workspaces/w/modules/646125c9ce236b1c9e80986d', frameId:0, tab:{ id:9, windowId:1 } };
     const workArea = { left:1920, top:0, width:2560, height:1400 };
     const windowsBefore = popupWindows.length;
     assert.equal((await send({ type:'sse.open', ...workArea }, builder)).ok, true);
@@ -390,6 +399,11 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [windowCount, { focused:true }]);
     // and brings it to the module the tab is on.
     assert.deepEqual(JSON.parse(JSON.stringify(broadcasts.at(-1))), { type:'sse.follow', tab:9 });
+    // A minimized window is restored as well as focused, or the click would seem to do nothing.
+    windowStates[windowCount] = 'minimized';
+    assert.equal((await send({ type:'sse.open' }, builder)).ok, true);
+    assert.equal(popupWindows.length, windowsBefore + 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [windowCount, { state:'maximized', focused:true }]);
     const closeDebugger = async () => {
       closedWindows.add(windowCount);
       events['removed-window'](windowCount);
@@ -405,7 +419,26 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     // Without a usable work area, the fallback size.
     assert.equal((await send({ type:'sse.open', width:'wide' }, builder)).ok, true);
     assert.deepEqual(JSON.parse(JSON.stringify(popupWindows.at(-1))), { url:'extension://test/sse.html?tab=9', type:'popup', width:1280, height:800 });
+    await closeDebugger();
+    // Where bounds are refused too, a plain popup.
+    refuseBounds = true;
+    assert.equal((await send({ type:'sse.open', ...workArea }, builder)).ok, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(popupWindows.at(-1))), { url:'extension://test/sse.html?tab=9', type:'popup' });
+    refuseBounds = false;
+    await closeDebugger();
     refuseMaximized = false;
+    // From a full-screen builder window, as on a macOS full-screen Space, the debugger opens full screen too.
+    windowStates[1] = 'fullscreen';
+    assert.equal((await send({ type:'sse.open', ...workArea }, builder)).ok, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(popupWindows.at(-1))), { url:'extension://test/sse.html?tab=9', type:'popup', state:'fullscreen' });
+    await closeDebugger();
+    windowStates[1] = 'normal';
+    // When the browser opens no window at all, the page is told why rather than left with a click that did nothing.
+    refuseAll = true;
+    const refused = await send({ type:'sse.open', ...workArea }, builder);
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /would not open the Unqlock SSE debugger window: Window creation failed/);
+    refuseAll = false;
     assert.equal(await send({ type:'sse.open' }, { ...builder, frameId:3 }), undefined, 'Only the top frame');
     assert.equal(await send({ type:'sse.open' }, { ...builder, url:'https://evil.test/ide/' }), undefined, 'Only Unqork pages');
     assert.equal(await send({ type:'sse.open' }, embedded), undefined);

@@ -3,6 +3,14 @@
 /* Open in Unqlock debugger comes first when both are shown; Detach then sits right beside it. */
 [data-unqlock-debugger] + [data-unqlock-detach] { margin-left:0; }
 
+/* Why Open in Unqlock debugger or Server-Side Execute opened nothing, in Unqork's theme colors. */
+[data-unqlock-notice] {
+  position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:2147483647; max-width:min(560px, calc(100vw - 32px));
+  padding:10px 14px; border:1px solid var(--color-border, #d4d4d8); border-radius:8px; cursor:pointer;
+  background:var(--color-background, #fff); color:var(--color-foreground, #18181b);
+  font:13px/1.4 system-ui, sans-serif; box-shadow:0 4px 16px rgb(0 0 0 / 0.18);
+}
+
 /* Use instead of Unqork's debugger: the dev overlay, its bottom bar and drawer, is hidden; Server-Side Execute
    opens Unqlock's window instead. */
 :root[data-unqlock-sse-replace] :is([data-testid="dev-overlay"], [data-testid="dev-overlay-toolbar"]) { display:none !important; }

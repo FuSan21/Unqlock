@@ -19,7 +19,7 @@ async function run(firefoxMode) {
       // Both options are on here: Detach, and the Unqlock SSE debugger, whose button sends sse.open.
       window.sent = [];
       window.browser = {
-        runtime:{ id:'fixture', onMessage:{ addListener() {} }, sendMessage:async message => { window.sent.push(message); } },
+        runtime:{ id:'fixture', onMessage:{ addListener() {} }, sendMessage:async message => { window.sent.push(message); return window.nextReply || { ok:true }; } },
         storage:{ local:{ get:async () => ({ devOverlayDetach:true, sseDebugger:true }) }, onChanged:{ addListener:fn => listeners.push(fn), removeListener:fn => listeners.splice(listeners.indexOf(fn), 1) } }
       };
       window.setOption = (key, value) => listeners.forEach(fn => fn({ [key]:{ newValue:value } }, 'local'));
@@ -98,6 +98,16 @@ async function run(firefoxMode) {
       assert.equal(sent.length, 1);
       assert.equal(sent[0].type, 'sse.open');
       assert(sent[0].width > 0 && sent[0].height > 0);
+      assert.equal(await page.locator('[data-unqlock-notice]').count(), 0, 'An opened window needs no notice');
+      // A window the browser would not open says why on the page, rather than leaving a click that did nothing.
+      await page.evaluate(() => { window.nextReply = { ok:false, error:'The browser would not open the Unqlock SSE debugger window: Window creation failed.' }; });
+      await openDebugger.click();
+      const shown = page.locator('[data-unqlock-notice][role="alert"]');
+      await shown.waitFor({ timeout:5000 });
+      assert.match(await shown.textContent(), /would not open the Unqlock SSE debugger window/);
+      await shown.click();
+      await shown.waitFor({ state:'detached', timeout:5000 });
+      await page.evaluate(() => { window.nextReply = undefined; window.sent.length = 1; });
       // Use instead of Unqork's debugger hides the overlay, and Server-Side Execute asks for Unqlock's window
       // without reaching Unqork's own handler; turning it off hands the button back.
       await page.evaluate(() => window.setOption('sseDebuggerReplace', true));
