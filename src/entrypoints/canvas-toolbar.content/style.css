@@ -26,3 +26,10 @@
 @media (forced-colors:active) {
   [data-unqlock-search-list] [role="option"][aria-selected="true"] { outline:1px solid CanvasText; }
 }
+
+/* Collapse all and Expand all, before the canvas search, an icon and its label at the height of Unqork's toolbar buttons. */
+[data-unqlock-containers] { display:inline-flex; align-items:center; justify-content:center; gap:4px; flex-shrink:0; height:24px; margin-right:4px; padding:0 6px; border:0; font:inherit; font-size:12px; line-height:1; white-space:nowrap; border-radius:calc(var(--radius, .5rem) - 4px); background:transparent; color:var(--muted-foreground, #64748b); cursor:pointer; }
+[data-unqlock-containers] > svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+[data-unqlock-containers]:hover:not(:disabled) { background:var(--muted, #f1f5f9); color:var(--foreground, #334155); }
+[data-unqlock-containers]:disabled { opacity:.4; cursor:default; }
+[data-unqlock-containers]:focus-visible { outline:2px solid var(--ring, #0ea5e9); outline-offset:1px; }

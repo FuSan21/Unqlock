@@ -198,23 +198,20 @@ export function BuilderPanels() {
 
   return (
     <Page id="panels-page">
-      <Note>Start collapsed applies once each time you enter a module or reload. Always collapsed also prevents reopening. Widths adapt to the available space.</Note>
+      <Note>Always collapsed also stops a panel reopening.</Note>
       <form id="panels-form" aria-busy={busy} onSubmit={event => event.preventDefault()}>
         <fieldset id="panels-fields" disabled={loading}>
           <Card title="Navigation tabs">
-            <Segmented name="navigation-tabs" legend="Tab bar" label="Navigation tabs" describedBy="navigation-tabs-help" options={tabsOptions} value={tabs}
+            <Segmented name="navigation-tabs" legend="Tab bar" label="Navigation tabs" help="Hidden removes the bar and closes other tabs." options={tabsOptions} value={tabs}
               onChange={saveTabs} />
             <Toggle name="navigation-tabs-collapsed" label="Collapse until header hover" checked={collapsed} reason={tabs === 'hidden' ? collapseReason : ''}
-              aria-describedby="navigation-tabs-help" onChange={saveCollapsed} />
-            <Note id="navigation-tabs-help">Multi-line shows full tab names. Hidden removes the bar and Browser Preview, closes other tabs and shows the current module in the toolbar. Collapsed shows the bar while you hover the header.</Note>
+              help="Shows the bar while you hover the header." onChange={saveCollapsed} />
           </Card>
           <Card title="History">
-            <Segmented name="history-promotions" legend="Promotion badges" label="Promotion badges" describedBy="history-promotions-help" options={promotionsOptions} value={promotions}
+            <Segmented name="history-promotions" legend="Promotion badges" label="Promotion badges" help="Marks promoted saves in History. Hover one to see where, by whom and when." options={promotionsOptions} value={promotions}
               onChange={savePromotions} />
-            <Note id="history-promotions-help">Marks each save in a module’s History that was promoted to another environment, with a rocket or, under Environment, the environments’ names. Hover a save to see where, by whom and when.</Note>
-            <Segmented name="history-restores" legend="Restored saves" label="Restored saves" describedBy="history-restores-help" options={restoresOptions} value={restores}
+            <Segmented name="history-restores" legend="Restored saves" label="Restored saves" help="Marks restored saves and draws a guide to the save each came from." options={restoresOptions} value={restores}
               onChange={saveRestores} />
-            <Note id="history-restores-help">Marks each restored save with a badge naming the save it came from. On hover draws a guide to that save while you hover the badge; Always draws every guide.</Note>
           </Card>
           {Panels.panelIds.map(id => {
             const meta = Panels.panels[id];
@@ -223,8 +220,8 @@ export function BuilderPanels() {
             const width = widths[id];
             const rememberedWidth = remembered[Panels.rememberedKey(id)];
             let note = pref.sizing === 'remember'
-              ? (rememberedWidth ? 'Last saved: ' + rememberedWidth + ' px. Drag the handle to update it.' : 'Drag the panel’s handle to save its width.')
-              : pref.sizing === 'custom' ? 'Applied when a module opens. You can still drag to resize during that visit.' : 'Unqork manages this panel’s width.';
+              ? (rememberedWidth ? 'Last saved: ' + rememberedWidth + ' px.' : 'Drag the panel’s handle to save its width.')
+              : '';
             if (pref.sizing !== 'native' && sizingErrors[id]) note = sizingErrors[id]!;
             return (
               <Card key={id} title={meta.label}>
@@ -238,7 +235,7 @@ export function BuilderPanels() {
                 <WidthField id={id} label={meta.label} value={pref.width} reason={locked || (pref.sizing !== 'custom' ? 'Choose a Custom width to enter one.' : '')}
                   onCommit={value => save(id, { width:value })}
                   onInvalid={() => setStatus('Enter a whole-number width from 120 to 1600 pixels. The saved width has not changed.')} />
-                <Note>{note}</Note>
+                {note && <Note>{note}</Note>}
                 <ActionRow>
                   <Button aria-label={'Use current ' + meta.label + ' width'} reason={locked || (!width ? 'Open this panel in the active module to use its current width.' : '')}
                     onClick={async () => {

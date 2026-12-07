@@ -5,7 +5,9 @@ import { createRoot } from 'react-dom/client';
 // node gets the component definition, Unqork's matches for the whole module as `searchMatchKeys` (a Set that
 // includes components inside collapsed containers), `currentSearchKey` and `onNodeClick`, which selects a
 // component and opens its Properties. A container's row is its collapsible trigger, the chevron toggles it
-// without selecting, and a collapsed container unmounts its children.
+// without selecting, and a collapsed container unmounts its children. Like Unqork, the fixture keeps each container's
+// state by key while the module is open, so a container collapsed inside a collapsed one stays collapsed, and
+// Open module goes to another module in place, as Unqork's router does, with every container expanded.
 const definition = [
   { key:'panelInfo', type:'panel', label:'Info', components:[
     { key:'description', type:'htmlelement', label:'' },
@@ -52,6 +54,12 @@ function App() {
   const [open, setOpen] = useState(true);
   const [selected, setSelected] = useState('');
   const [collapsed, setCollapsed] = useState(() => new Set(['panelRequest', 'fgOwners']));
+  const [generation, setGeneration] = useState(0);
+  const openModule = () => {
+    history.pushState(null, '', location.pathname.replace(/[^/]+$/, 'module' + (generation + 1)));
+    setCollapsed(new Set());
+    setGeneration(generation + 1);
+  };
   const matches = useMemo(() => {
     const text = query.trim().toLowerCase();
     return new Set(text ? all(definition).filter(component => component.key.toLowerCase().includes(text) || (component.label || '').toLowerCase().includes(text)).map(component => component.key) : []);
@@ -70,7 +78,8 @@ function App() {
       </div> : <button type="button" aria-label="Search configuration" onClick={() => setOpen(true)}>Search</button>}
     </div>
     <output id="selected">{selected}</output>
-    <div id="canvas" style={{ height:300, overflow:'auto' }}><Canvas components={definition} state={state} /><div style={{ height:2000 }}></div></div>
+    <button type="button" id="open-module" onClick={openModule}>Open module</button>
+    <div id="canvas" key={generation} style={{ height:300, overflow:'auto' }}><Canvas components={definition} state={state} /><div style={{ height:2000 }}></div></div>
   </>;
 }
 

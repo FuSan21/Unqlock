@@ -47,9 +47,8 @@ function ColorSettings() {
   return (
     <div id="color-settings">
       {/* A theme replaces every group's colors, so it clears the ones picked under the previous theme. */}
-      <Select id="color-theme" label="Theme" inline aria-describedby="color-theme-help" options={Colors.themes.map(entry => [entry.id, entry.name] as const)} value={componentTheme} reason={reason}
+      <Select id="color-theme" label="Theme" inline help="Red-green safe suits protanopia and deuteranopia, Blue-yellow safe tritanopia. Choosing a theme clears colors you picked below." options={Colors.themes.map(entry => [entry.id, entry.name] as const)} value={componentTheme} reason={reason}
         onChange={value => save({ componentTheme:value, componentColors:{} })} />
-      <Note id="color-theme-help">Red-green safe suits protanopia and deuteranopia, Blue-yellow safe tritanopia; both work best with Distinct icon shapes on. High contrast keeps 7:1 between each pair. Choosing a theme clears colors you picked below.</Note>
       <div className="color-row color-head" aria-hidden="true"><span></span><span>Light</span><span>Dark</span><span></span></div>
       <div className="color-row color-head color-parts" aria-hidden="true">
         <span></span>
@@ -91,7 +90,7 @@ export function ComponentStyle() {
   const { appearance, busy, status, save } = useSettings();
   return (
     <Page id="style-page">
-      <Note>Colors, icons and accents for components in the sidebar and canvas. Turn styling on or off with Component styling on the home menu.</Note>
+      <Note>Turn styling on or off with Component styling on the home menu.</Note>
       <fieldset id="style-fields" className="appearance-fields" disabled={busy}>
         <SettingsHeading>Apply styling to</SettingsHeading>
         <AppearanceToggle setting="tray" label="Style sidebar components" />
@@ -101,19 +100,16 @@ export function ComponentStyle() {
         <AppearanceToggle setting="tiles" label="Tinted icon backgrounds" />
         <AppearanceToggle setting="trayLabels" label="Colored sidebar names" />
         <AppearanceToggle setting="labels" label="Colored canvas type labels" />
-        <AppearanceToggle setting="symbols" label="Distinct icon shapes" />
-        <Note>Distinct shapes apply when Colored icons is on. Icon backgrounds can be enabled independently.</Note>
+        <AppearanceToggle setting="symbols" label="Distinct icon shapes" help="Needs Colored icons." />
         <SettingsHeading>Component frames</SettingsHeading>
-        <AppearanceToggle setting="disabledComponents" label="Mark disabled components" />
-        <Note>Canvas components with Disable Execution or Disabled turned on get a dashed, hatched frame, faded contents and a struck-through name.</Note>
+        <AppearanceToggle setting="disabledComponents" label="Mark disabled components" help="Components with Disable Execution or Disabled on get a dashed, faded frame." />
         <AppearanceToggle setting="accents" label="Subtle left accents" />
         <AppearanceToggle setting="backgrounds" label="Full background accents" />
         <AppearanceToggle setting="borders" label="Full colored borders" />
         <SettingsHeading>Colors</SettingsHeading>
         <ColorSettings />
-        <Note id="colors-help">Each theme has two swatches: Fore, the foreground for icons, labels, shapes, borders and accent bars, and Back, the background for icon tiles and full backgrounds. Pick one and the other follows it so labels stay readable, or pick both to keep similar colors apart.</Note>
+        <Note id="colors-help">Fore colors icons, labels and borders; Back colors tiles and backgrounds. Pick one and the other follows, or pick both.</Note>
       </fieldset>
-      <Note>Follows Unqork’s light or dark appearance.<br />Available in builders across Unqork subdomains.</Note>
       <PageFooter resetId="reset-style" resetText="Reset style" statusId="style-status" status={status} busy={busy}
         onReset={() => save({ appearance:{ ...appearance, ...defaultsOf(styleKeys) }, componentColors:{}, componentTheme:'unqlock' })} />
     </Page>

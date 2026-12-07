@@ -21,6 +21,23 @@ test('Segmented reports the chosen option and names each switch', () => {
   expect(screen.getByRole('group', { name:'Mode' }).className).toBe('row-section');
 });
 
+test('A hint explains a control in a tooltip without joining its name or toggling it', () => {
+  let checked = false;
+  render(<>
+    <Toggle label="Compact components" checked={false} onChange={value => { checked = value; }} help="Shorter rows with clear type badges." />
+    <Segmented name="labels" legend="Component labels" label="Component labels" options={[['native', 'Default'], ['always', 'Always']]} value="native" onChange={() => {}} help="Shows each label after its ID." />
+  </>);
+  const toggle = screen.getByRole('checkbox', { name:'Compact components' });
+  const description = (element: HTMLElement) => element.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)!.textContent).join(' ');
+  expect(description(toggle)).toBe('Shorter rows with clear type badges.');
+  const group = screen.getByRole('group', { name:'Component labels' });
+  expect(description(group)).toBe('Shows each label after its ID.');
+  const about = screen.getByRole('button', { name:'About Compact components' });
+  expect(screen.getAllByRole('tooltip', { hidden:true }).map(tip => tip.textContent)).toEqual(['Shorter rows with clear type badges.', 'Shows each label after its ID.']);
+  fireEvent.click(about);
+  expect(checked).toBe(false);
+});
+
 test('A disabled control explains why and keeps its element once wrapped', () => {
   function Gate() {
     const [reason, setReason] = useState('');

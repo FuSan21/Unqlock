@@ -36,17 +36,19 @@ function ActionButton({ action, feedback, primary, children }: { action: 'log' |
 const overlayOptions = {
   detach:{
     key:DevOverlay.key, kind:'devOverlay', name:'dev-overlay-detach', id:'dev-overlay', label:'Detach dev overlay',
+    help:'Opens Unqork’s debugger in its own window.',
     on:'On. The Detach button is in the dev overlay.'
   },
   debugger:{
     key:SseDebugger.key, kind:'sseDebugger', name:'sse-debugger', id:'sse-debugger', label:'Unqlock SSE debugger',
+    help:'Runs a module and shows each step.',
     on:'On. The debugger button is in the dev overlay.'
   }
 } as const;
 
 // Plain preferences under the Unqlock SSE debugger, which already holds the access they need: hide Unqork's
 // dev overlay and open Unqlock's debugger from Server-Side Execute instead, and keep past runs.
-function DebuggerPreference({ storageKey, name, label, onOff }: { storageKey: string; name: string; label: string; onOff?: () => void }) {
+function DebuggerPreference({ storageKey, name, label, help, onOff }: { storageKey: string; name: string; label: string; help: string; onOff?: () => void }) {
   const [on, setOn] = useState(false);
   const load = () => { api.storage.local.get(storageKey).then(stored => setOn(SseDebugger.enabled(stored[storageKey])), () => {}); };
   usePageOpen('quick-page', load);
@@ -58,7 +60,7 @@ function DebuggerPreference({ storageKey, name, label, onOff }: { storageKey: st
     api.storage.local.set({ [storageKey]:value }).then(() => { if (!value) onOff?.(); }, () => setOn(!value));
   };
   return (
-    <Toggle name={name} label={label} checked={on} aria-describedby="dev-overlay-help" onChange={change} />
+    <Toggle name={name} label={label} help={help} checked={on} onChange={change} />
   );
 }
 
@@ -105,12 +107,12 @@ function OverlayOption({ option }: { option: keyof typeof overlayOptions }) {
   }
   return (
     <>
-      <Toggle name={settings.name} label={settings.label} checked={on} disabled={pending} aria-describedby="dev-overlay-help" onChange={change} />
+      <Toggle name={settings.name} label={settings.label} help={settings.help} checked={on} disabled={pending} onChange={change} />
       <Status id={settings.id + '-status'}>{status}</Status>
       {option === 'debugger' && on && <>
-        <DebuggerPreference storageKey={SseDebugger.replaceKey} name="sse-debugger-replace" label="Use instead of Unqork’s debugger" />
+        <DebuggerPreference storageKey={SseDebugger.replaceKey} name="sse-debugger-replace" label="Use instead of Unqork’s debugger" help="Server-Side Execute opens Unqlock’s debugger. Also hides Unqork’s Shortcuts manager." />
         {/* The debugger window shares this page's origin, so its saved runs are deleted from here. */}
-        <DebuggerPreference storageKey={SseDebugger.keepRunsKey} name="sse-debugger-keep-runs" label="Keep past runs" onOff={() => clearRuns(localStorage)} />
+        <DebuggerPreference storageKey={SseDebugger.keepRunsKey} name="sse-debugger-keep-runs" label="Keep past runs" help="Stores the last 10 runs, submission data included, in this browser for 30 days." onOff={() => clearRuns(localStorage)} />
       </>}
     </>
   );
@@ -122,7 +124,6 @@ function DevOverlayOptions() {
       <SettingsHeading>Unqork dev overlay</SettingsHeading>
       <OverlayOption option="detach" />
       <OverlayOption option="debugger" />
-      <Note id="dev-overlay-help">Detach opens Unqork’s debugger in its own window. Unqlock SSE debugger runs a module and shows each step. Using it instead hides Unqork’s dev overlay, Shortcuts manager included, and Server-Side Execute opens Unqlock’s. Keep past runs saves its last 10 runs, submission data included, in this browser for 30 days; turning it off deletes them. Both need access to unqork.io sites.</Note>
     </>
   );
 }

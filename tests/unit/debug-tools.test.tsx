@@ -258,9 +258,9 @@ test.each(apiNames)('Unqlock SSE debugger turns on and off on its own, beside De
   const detach = query<HTMLInputElement>('input[name="dev-overlay-detach"]');
   const option = query<HTMLInputElement>('input[name="sse-debugger"]');
   expect([detach.checked, option.checked]).toEqual([true, false]);
-  // One short note under the section describes all its switches.
-  expect([detach, option].map(input => input.getAttribute('aria-describedby'))).toEqual(['dev-overlay-help', 'dev-overlay-help']);
-  expect(byId('dev-overlay-help').textContent).toMatch(/^Detach opens Unqork’s debugger in its own window\. Unqlock SSE debugger runs a module and shows each step\./);
+  // Each switch is described by the tooltip beside its name.
+  const help = (input: HTMLInputElement) => byId(input.getAttribute('aria-describedby')!).textContent;
+  expect([detach, option].map(help)).toEqual(['Opens Unqork’s debugger in its own window.', 'Runs a module and shows each step.']);
   expect(query('#quick-page .settings-heading').textContent).toBe('Unqork dev overlay');
   // Use instead of Unqork's debugger shows only while the debugger is on.
   expect(document.querySelector('input[name="sse-debugger-replace"]')).toBeNull();
@@ -271,8 +271,7 @@ test.each(apiNames)('Unqlock SSE debugger turns on and off on its own, beside De
   expect(byId('sse-debugger-status').textContent).toBe('On. The debugger button is in the dev overlay.');
   const replace = query<HTMLInputElement>('input[name="sse-debugger-replace"]');
   expect(replace.checked).toBe(false);
-  expect(replace.getAttribute('aria-describedby')).toBe('dev-overlay-help');
-  expect(byId('dev-overlay-help').textContent).toMatch(/hides Unqork’s dev overlay, Shortcuts manager included/);
+  expect(help(replace)).toMatch(/hides Unqork’s Shortcuts manager/);
   click(replace); await settle();
   expect(local.sseDebuggerReplace).toBe(true);
   expect(replace.checked).toBe(true);
@@ -281,7 +280,7 @@ test.each(apiNames)('Unqlock SSE debugger turns on and off on its own, beside De
   // window shares this page's localStorage.
   const keep = query<HTMLInputElement>('input[name="sse-debugger-keep-runs"]');
   expect(keep.checked).toBe(false);
-  expect(byId('dev-overlay-help').textContent).toMatch(/Keep past runs saves its last 10 runs, submission data included, in this browser for 30 days; turning it off deletes them\./);
+  expect(help(keep)).toBe('Stores the last 10 runs, submission data included, in this browser for 30 days.');
   click(keep); await settle();
   expect([keep.checked, local.sseDebuggerKeepRuns]).toEqual([true, true]);
   localStorage.setItem('unqlock.sse.runs', '[]');

@@ -72,13 +72,15 @@ Below them, features are grouped by where they apply:
 
 Use **‹ Home** or Escape to return; focus goes back to the entry you came from. Component style has **Reset style** and Canvas layout has **Reset layout**; each resets only the settings on its own page. Settings save as you change them, and the page's status reads *Saving…* and then *Saved*.
 
-Choices between a few options, such as the row layout positions, toolbar modes and panel settings, are side-by-side switches you can also move between with the arrow keys. Disabled settings explain why on hover and keyboard focus, such as a setting that needs Component styling or production-blocked Debug tools. Turning a parent setting off keeps the settings that depend on it.
+Choices between a few options, such as the row layout positions, toolbar modes and panel settings, are side-by-side switches you can also move between with the arrow keys. An info icon beside a setting explains it on hover and keyboard focus. Disabled settings explain why on hover and keyboard focus, such as a setting that needs Component styling or production-blocked Debug tools. Turning a parent setting off keeps the settings that depend on it.
 
 ## Canvas layout
 
 **Compact components**, on the home menu and under Canvas layout, fits more components in the sidebar and canvas using shorter rows, smaller icon tiles and inline type badges. Names and actions remain available, and narrow headers wrap their type badge when needed. It follows the sidebar/canvas switches, works independently of color effects, and defaults off.
 
 **Component labels**, under Canvas layout, adds each component's label after its property ID on the canvas, in a lighter weight that shortens first when space runs out. **Default** keeps Unqork's rows. **When different** adds only labels that differ from the property ID, and leaves the legacy view as it is, since it already shows such a label with the ID beneath. **Always** adds every label, including one that repeats the ID, so you can see at a glance which components have a label; in the legacy view it adds only those repeated labels. Components without a label get nothing. An edited label updates as you type in Properties, or within a second otherwise.
+
+**Containers when a module opens**, under Canvas layout below Component labels, opens every module with all its containers collapsed (**All collapsed**) or every level expanded (**All expanded**), as soon as its canvas appears, whether you load the page or open another module. **Default** leaves them as Unqork opens them. It stops once you click or type in the builder, and works even when Component styling is off.
 
 **Canvas row layout** places each part of a canvas row on the left, in the middle or on the right: the icon, property ID, type badge, dependency count and actions menu. Choose Details right, All left or Details in middle, or Custom to position each part with its own switch. Middle parts sit halfway between the left and right groups; a container's collapse arrow always stays last, and narrow rows wrap. It works with or without Compact components and follows the canvas switch. Native, the default, leaves Unqork's layout untouched, and rows whose structure is not recognized keep it too. Only the visual order changes: keyboard focus follows the original order, and nothing in the module is modified.
 
@@ -93,10 +95,11 @@ Choices between a few options, such as the row layout positions, toolbar modes a
 
 Header effects still apply while a container is collapsed. The options follow the canvas switch.
 
-**Toolbar** controls the canvas toolbar's search and sort. Each option either uses Unqork's **Default** or changes it:
+**Toolbar** controls the canvas toolbar's search, sort and containers. Each option either uses Unqork's **Default** or changes it:
 
 - **Search bar → Always visible** keeps the configuration search field open instead of the search button. It opens without taking focus from what you are editing. The close button and Escape clear the search instead of closing the field; Escape on an empty field moves focus out of it.
 - **Search results → Dropdown**, on by default, lists everything the search matches in a dropdown under the field, in canvas order, with each component's property ID, label and type. Unqork's search also finds components inside collapsed containers but cannot highlight them; the list includes them and names the collapsed container they are in. Click a match, or choose one with the arrow keys and press Enter, to open the containers above it, scroll to it and select it, which opens its Properties. Enter without a chosen match, and Escape once the list is closed, work as they do in Unqork.
+- **Collapse all → Button**, on by default, adds a labeled **Collapse all** button just before the search. While any container on the canvas is open it collapses them all, innermost first, so nested containers stay collapsed when you open their parent again; once none is open it becomes **Expand all** and opens every level. It uses each container's own chevron, so nothing is selected.
 - **Sort mode → Switches** replaces the sort dropdown with Default, By Type and Alphabetical side by side, with the current mode highlighted. The switches use Unqork's own sort control and support the arrow keys. Unqork resets the sort mode when the page reloads.
 
 These options work whether or not Component styling is on. If the builder's sort control is not recognized, Unqork's dropdown stays in place. Reset layout restores the defaults of everything on this page.

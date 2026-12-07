@@ -106,9 +106,8 @@ export function ImportExport() {
 
   return (
     <Page id="transfer-page">
-      <Note>Move settings to another browser or share them with your team. Debug tool inputs are not included.</Note>
       <SettingsHeading>Export</SettingsHeading>
-      <Note id="export-help">Exports Component style, Canvas layout, Builder panels, Environments and Floating launcher. Domain groups list your organization’s hostnames; review the file before sharing it.</Note>
+      <Note id="export-help">Domain groups list your organization’s hostnames; review the file before sharing it.</Note>
       <ActionRow>
         <button id="export-copy" type="button" aria-describedby="export-help" disabled={busy} onClick={async () => {
           setBusy(true);
@@ -165,7 +164,7 @@ export function ImportExport() {
           <legend className="visually-hidden">Settings to replace</legend>
           {review && <SectionToggles sections={review.parsed.sections} chosen={review.chosen} onChange={chosen => setReview({ ...review, chosen })} />}
         </fieldset>
-        <Note>Chosen settings replace the current ones. Anything not chosen stays as it is.</Note>
+        <Note>Chosen settings replace the current ones.</Note>
       </Confirmation>
       <TransferStatus id="import-status" message={importMessage} />
     </Page>

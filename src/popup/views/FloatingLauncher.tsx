@@ -64,7 +64,7 @@ export function FloatingLauncher() {
             onChange={checked => { setBadge(checked); save(() => environment.message({ type:'environment.save', preferences:{ badge:checked } })); }} />
         </fieldset>
       </form>
-      <Note>Click the floating Unqlock icon to open this menu. The environment label comes from the domain groups under Environments; hiding it does not turn off production safeguards. Draggable lets you move the icon anywhere; it stays there for that tab and starts from the corner in new tabs. Changes save automatically.</Note>
+      <Note>Click the floating Unqlock icon to open this menu. Hiding the environment label does not turn off production safeguards.</Note>
       <Status id="launcher-status">{status}</Status>
     </Page>
   );

@@ -18,7 +18,7 @@ function RowLayoutSettings() {
   const reason = canvasReason(appearance, 'arrange canvas rows');
   return (
     <>
-      <Select id="row-preset" label="Canvas row layout" inline aria-describedby="row-layout-help" options={presetOptions} value={RowLayout.preset(rowLayout)} reason={reason}
+      <Select id="row-preset" label="Canvas row layout" inline help="Place each part of a canvas row on the left, in the middle or on the right." options={presetOptions} value={RowLayout.preset(rowLayout)} reason={reason}
         onChange={value => save({ rowLayout:{ ...rowLayout, ...RowLayout.presets[value]?.positions, enabled:value !== 'native' } })} />
       {/* Section controls only appear while a layout applies; the select explains why otherwise. */}
       <div id="row-sections" hidden={Boolean(reason) || !rowLayout.enabled}>
@@ -34,19 +34,37 @@ function RowLayoutSettings() {
 function LabelSettings() {
   const { appearance, canvasLabels, save } = useSettings();
   return (
-    <Segmented name="component-labels" legend="Component labels" label="Component labels" describedBy="component-labels-help" options={Labels.modes} value={canvasLabels}
+    <Segmented name="component-labels" legend="Component labels" label="Component labels" help="Shows each component's label after its property ID. When different skips labels that repeat the ID." options={Labels.modes} value={canvasLabels}
       reason={canvasReason(appearance, 'show component labels')} onChange={mode => save({ canvasLabels:mode })} />
   );
 }
 
-// Toolbar controls work without Component styling, since they only keep Unqork's own controls open.
+// Works without Component styling too: it only uses Unqork's own chevrons.
+function OpeningSettings() {
+  const { canvasToolbar, save } = useSettings();
+  return (
+    <Segmented name="containers-opened" legend="Containers when a module opens" label="Containers when a module opens" help="Collapses or expands every container as a module loads." options={Toolbar.openedModes}
+      value={canvasToolbar.opened} onChange={mode => save({ canvasToolbar:{ ...canvasToolbar, opened:mode } })} />
+  );
+}
+
+// A short tooltip beside a toolbar control's name.
+// A control whose choices say enough has none.
+const toolbarHelp: Partial<Record<Toolbar.ToolbarControl, string>> = {
+  results: 'Lists matches under the field, including ones in collapsed containers.',
+  containers: 'Adds a button before the search that collapses or expands every container.'
+};
+// Search first, then sort, then the containers button.
+const toolbarOrder: Toolbar.ToolbarControl[] = ['search', 'results', 'sort', 'containers'];
+
+// Toolbar controls work without Component styling, since they only use Unqork's own controls.
 function ToolbarSettings() {
   const { canvasToolbar, save } = useSettings();
   return (
     <div id="toolbar-controls">
-      {(Object.entries(Toolbar.controls) as [Toolbar.ToolbarControl, (typeof Toolbar.controls)[Toolbar.ToolbarControl]][]).map(([id, control]) => (
-        <Segmented key={id} name={'toolbar-' + id} legend={control.label} label={control.label} describedBy="toolbar-help"
-          options={[['native', 'Default'], ['always', control.always]] as const} value={canvasToolbar[id]} inputProps={() => ({ 'data-toolbar':id })}
+      {toolbarOrder.map(id => (
+        <Segmented key={id} name={'toolbar-' + id} legend={Toolbar.controls[id].label} label={Toolbar.controls[id].label} help={toolbarHelp[id]}
+          options={[['native', 'Default'], ['always', Toolbar.controls[id].always]] as const} value={canvasToolbar[id]} inputProps={() => ({ 'data-toolbar':id })}
           onChange={mode => save({ canvasToolbar:{ ...canvasToolbar, [id]:mode } })} />
       ))}
     </div>
@@ -57,17 +75,13 @@ export function CanvasLayout() {
   const { appearance, busy, status, save } = useSettings();
   return (
     <Page id="layout-page">
-      <Note>Fit more components in view and arrange canvas rows and containers.</Note>
       <fieldset id="layout-fields" className="appearance-fields" disabled={busy}>
-        <AppearanceToggle setting="compact" label="Compact components" describedBy="compact-help" />
-        <Note id="compact-help">Fit more components in view with shorter rows and clear type badges. Names, icons and actions stay visible.</Note>
+        <AppearanceToggle setting="compact" label="Compact components" help="Shorter rows with clear type badges." />
         <LabelSettings />
-        <Note id="component-labels-help">Show each component's label after its property ID on the canvas. When different skips labels that repeat the ID, and leaves the legacy view as it is. Edited labels update within a second.</Note>
+        <OpeningSettings />
         <SettingsHeading>Row layout</SettingsHeading>
         <RowLayoutSettings />
-        <Note id="row-layout-help">Place each part of a canvas row on the left, in the middle or on the right. Native keeps Unqork’s layout. Keyboard focus follows the original order.</Note>
         <SettingsHeading>Containers</SettingsHeading>
-        <Note>Make panels, field groups, columns, grids and other collapsible components easier to tell apart on the canvas.</Note>
         <AppearanceToggle setting="containerSpacing" label="More space around containers" />
         <AppearanceToggle setting="containerHeaders" label="Tinted container headers" />
         <AppearanceToggle setting="containerGuides" label="Nesting guide lines" />
@@ -76,7 +90,6 @@ export function CanvasLayout() {
         <AppearanceToggle setting="containerEnd" label="Mark where containers end" />
         <SettingsHeading>Toolbar</SettingsHeading>
         <ToolbarSettings />
-        <Note id="toolbar-help">Keep the canvas search field open, list its matches under it, including components in collapsed containers, and show the sort modes as switches instead of a dropdown. Picking a match opens its containers, scrolls to it and selects it. These work even when Component styling is off.</Note>
       </fieldset>
       <PageFooter resetId="reset-layout" resetText="Reset layout" statusId="layout-status" status={status} busy={busy}
         onReset={() => save({ appearance:{ ...appearance, ...defaultsOf(layoutKeys) }, rowLayout:RowLayout.settings(), canvasToolbar:Toolbar.settings(), canvasLabels:Labels.mode(undefined) })} />

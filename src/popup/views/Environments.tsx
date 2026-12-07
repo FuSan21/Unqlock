@@ -148,7 +148,7 @@ export function Environments() {
           </ActionRow>
           <TextField ref={nameInput} id="environment-group-name" label="Group name" maxLength={80} placeholder="Organization or project" value={editor?.name ?? ''}
             onChange={event => editor && change({ ...editor, name:event.target.value })} />
-          <Note>Visited Unqork hosts are grouped automatically. Edit detected labels or add your own domains. Unknown does not mean non-production. Valid changes save automatically.</Note>
+          <Note>Visited Unqork hosts are grouped automatically. Unknown does not mean non-production.</Note>
           <div id="environment-hosts">
             {editor?.rows.map(item => {
               const update = (patch: Partial<DomainRow>) => change({ ...editor, rows:editor.rows.map(other => other.key === item.key ? { ...other, ...patch } : other) });
@@ -185,7 +185,7 @@ export function Environments() {
         } catch (error) { setStatus('Could not enable automatic badges: ' + (error as Error).message); }
         finally { setAccessPending(false); }
       }}>Enable automatic badges on saved custom domains</AccessButton>
-      <Note>Custom domains need a one-time browser site-access grant. Group mappings are stored locally. The switch links on the home menu open a new tab with the same path, query and fragment; review URL parameters before switching. The environment label in the badge is set under Floating launcher.</Note>
+      <Note>Custom domains need a one-time site-access grant.</Note>
     </Page>
   );
 }

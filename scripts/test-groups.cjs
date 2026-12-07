@@ -32,9 +32,11 @@ const groups = {
     ['Canvas toolbar (Chrome)', test('canvas-toolbar.cjs')],
     ['Canvas toolbar (Firefox)', test('canvas-toolbar.cjs'), ['--firefox']]
   ] },
-  search:{ title:'Canvas search results', browsers:['chromium', 'firefox'], tests:[
+  search:{ title:'Canvas search results and containers', browsers:['chromium', 'firefox'], tests:[
     ['Canvas search results (Chrome)', test('canvas-search.cjs')],
-    ['Canvas search results (Firefox)', test('canvas-search.cjs'), ['--firefox']]
+    ['Canvas search results (Firefox)', test('canvas-search.cjs'), ['--firefox']],
+    ['Collapse and expand all containers (Chrome)', test('canvas-containers.cjs')],
+    ['Collapse and expand all containers (Firefox)', test('canvas-containers.cjs'), ['--firefox']]
   ] },
   tabs:{ title:'Navigation tabs', browsers:['chromium', 'firefox'], tests:[
     ['Navigation tabs (Chrome)', test('navigation-tabs.cjs')],

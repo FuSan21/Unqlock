@@ -11,6 +11,19 @@ interface UnavailableProps {
   className?: string;
 }
 
+// Places a fixed tooltip above its anchor, or below it when there is no room, kept inside the popup.
+export function placeTip(anchor: HTMLElement | null, tip: HTMLElement | null) {
+  requestAnimationFrame(() => {
+    if (!anchor || !tip) return;
+    const viewport = Math.min(innerWidth, document.body.clientWidth);
+    tip.style.width = Math.min(240, viewport - 24) + 'px';
+    const rect = anchor.getBoundingClientRect();
+    tip.style.left = Math.max(12, Math.min(rect.left, viewport - tip.offsetWidth - 12)) + 'px';
+    const above = rect.top - tip.offsetHeight - 6;
+    tip.style.top = Math.max(8, above >= 8 ? above : Math.min(rect.bottom + 6, innerHeight - tip.offsetHeight - 8)) + 'px';
+  });
+}
+
 // Wraps a control that can be disabled with a reason. The wrapper takes focus and shows the reason
 // as a tooltip, because a disabled control can neither be focused nor show its own title.
 // Once a control has had a reason, it keeps the wrapper, so it never remounts and loses focus.
@@ -21,15 +34,7 @@ export function Unavailable({ reason, label, children, as: Tag = 'span', classNa
   const wrapped = useRef(false);
   if (reason) wrapped.current = true;
   if (!wrapped.current && Tag === 'span') return <>{children}</>;
-  const place = () => requestAnimationFrame(() => {
-    if (!wrapper.current || !hint.current) return;
-    const viewport = Math.min(innerWidth, document.body.clientWidth);
-    hint.current.style.width = Math.min(240, viewport - 24) + 'px';
-    const rect = wrapper.current.getBoundingClientRect();
-    hint.current.style.left = Math.max(12, Math.min(rect.left, viewport - hint.current.offsetWidth - 12)) + 'px';
-    const above = rect.top - hint.current.offsetHeight - 6;
-    hint.current.style.top = Math.max(8, above >= 8 ? above : Math.min(rect.bottom + 6, innerHeight - hint.current.offsetHeight - 8)) + 'px';
-  });
+  const place = () => placeTip(wrapper.current, hint.current);
   const classes = [className, wrapped.current && 'disabled-explanation', reason && 'has-reason'].filter(Boolean).join(' ') || undefined;
   return (
     <Tag
