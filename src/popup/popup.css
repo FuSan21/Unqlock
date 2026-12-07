@@ -90,13 +90,8 @@ header { display:flex; gap:12px; padding:22px 20px 18px; border-bottom:1px solid
 .disabled-explanation.has-reason > :disabled { pointer-events:none; }
 .disabled-explanation .disabled-hint { display:none; position:fixed; z-index:5; width:240px; max-width:calc(100vw - 24px); padding:8px 10px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:var(--paper); box-shadow:0 3px 12px #0003; font:12px/1.5 "Segoe UI",sans-serif; }
 .disabled-explanation.has-reason:is(:hover,:focus-visible) > .disabled-hint { display:block; }
-.hint { display:inline-flex; vertical-align:middle; margin-left:4px; }
-.hint > button { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; padding:0; border:0; border-radius:50%; color:var(--muted); background:transparent; cursor:help; }
-.hint > button:hover { color:var(--ink); }
-.hint > button:focus-visible { outline:2px solid var(--accent, #6d28d9); outline-offset:1px; }
-.hint svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .hint-tip { display:none; position:fixed; pointer-events:none; z-index:5; width:240px; max-width:calc(100vw - 24px); padding:8px 10px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:var(--paper); box-shadow:0 3px 12px #0003; font:12px/1.5 "Segoe UI",sans-serif; font-weight:400; text-transform:none; letter-spacing:normal; }
-.hint > button:is(:hover,:focus-visible) + .hint-tip { display:block; }
+.hint-tip[data-open] { display:block; }
 .panel-settings-card input[aria-invalid="true"] { border-color:#dc2626; }
 .embedded { width:100%; min-width:0; }
 .embedded .initial-focus:focus { outline:none; }

@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { Segmented, Toggle } from '@/popup/components/controls';
 import { Button, Page } from '@/popup/components/layout';
 import { Tabs } from '@/popup/components/Tabs';
@@ -21,21 +21,37 @@ test('Segmented reports the chosen option and names each switch', () => {
   expect(screen.getByRole('group', { name:'Mode' }).className).toBe('row-section');
 });
 
-test('A hint explains a control in a tooltip without joining its name or toggling it', () => {
-  let checked = false;
-  render(<>
-    <Toggle label="Compact components" checked={false} onChange={value => { checked = value; }} help="Shorter rows with clear type badges." />
-    <Segmented name="labels" legend="Component labels" label="Component labels" options={[['native', 'Default'], ['always', 'Always']]} value="native" onChange={() => {}} help="Shows each label after its ID." />
-  </>);
-  const toggle = screen.getByRole('checkbox', { name:'Compact components' });
-  const description = (element: HTMLElement) => element.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)!.textContent).join(' ');
-  expect(description(toggle)).toBe('Shorter rows with clear type badges.');
-  const group = screen.getByRole('group', { name:'Component labels' });
-  expect(description(group)).toBe('Shows each label after its ID.');
-  const about = screen.getByRole('button', { name:'About Compact components' });
-  expect(screen.getAllByRole('tooltip', { hidden:true }).map(tip => tip.textContent)).toEqual(['Shorter rows with clear type badges.', 'Shows each label after its ID.']);
-  fireEvent.click(about);
-  expect(checked).toBe(false);
+test('Explanations show after a second on the row or option, and keep out of names', () => {
+  vi.useFakeTimers();
+  try {
+    render(<>
+      <Toggle label="Compact components" checked={false} onChange={() => {}} help="Shorter rows with clear type badges." />
+      <Segmented name="labels" legend="Component labels" label="Component labels" options={[['native', 'Default'], ['always', 'Always']]} value="native" onChange={() => {}}
+        help="Shows each label after its ID." optionHelp={{ always:'Adds every label.' }} />
+    </>);
+    const toggle = screen.getByRole('checkbox', { name:'Compact components' });
+    const description = (element: HTMLElement) => element.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)!.textContent).join(' ');
+    expect(description(toggle)).toBe('Shorter rows with clear type badges.');
+    expect(description(screen.getByRole('radio', { name:'Component labels: Always' }))).toBe('Adds every label.');
+    expect(description(screen.getByRole('group', { name:'Component labels' }))).toBe('Shows each label after its ID.');
+    const open = () => [...document.querySelectorAll('[role="tooltip"][data-open]')].map(tip => tip.textContent);
+    // The whole row is the target, after a second's rest; pressing hides it.
+    fireEvent.mouseEnter(toggle.closest('label')!);
+    act(() => { vi.advanceTimersByTime(900); });
+    expect(open()).toEqual([]);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(open()).toEqual(['Shorter rows with clear type badges.']);
+    fireEvent.mouseDown(toggle.closest('label')!);
+    expect(open()).toEqual([]);
+    // An option explains itself; the choice's own explanation is on its legend.
+    fireEvent.mouseEnter(screen.getByText('Always'));
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(open()).toEqual(['Adds every label.']);
+    fireEvent.mouseLeave(screen.getByText('Always'));
+    fireEvent.mouseEnter(screen.getByText('Component labels'));
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(open()).toEqual(['Shows each label after its ID.']);
+  } finally { vi.useRealTimers(); }
 });
 
 test('A disabled control explains why and keeps its element once wrapped', () => {

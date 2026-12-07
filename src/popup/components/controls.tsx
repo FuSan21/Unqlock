@@ -1,8 +1,8 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { Hint } from './Hint';
+import type { InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
+import { useHelp } from './Hint';
 import { Unavailable } from './Unavailable';
 
-// The ids a control names in aria-describedby: its own and its hint's.
+// The ids a control names in aria-describedby: its own and its explanation's.
 const describedBy = (...ids: (string | undefined)[]) => ids.filter(Boolean).join(' ') || undefined;
 
 interface ToggleProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'type'> {
@@ -13,23 +13,25 @@ interface ToggleProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onCha
   tile?: boolean;
   // Why the toggle is unavailable, shown on hover and focus.
   reason?: string;
-  // A short explanation, shown in a tooltip beside the label.
+  // A short explanation, shown after hovering the row or focusing the switch for a second.
   help?: string;
 }
 
 // A labelled checkbox row, or a switch tile.
 export function Toggle({ label, checked, onChange, tile, reason = '', help, disabled, ...input }: ToggleProps) {
   const name = typeof label === 'string' ? label : String(input['aria-label'] ?? '');
-  const helpId = useId();
+  // A disabled toggle explains why instead.
+  const explain = useHelp(reason ? undefined : help);
   return (
-    <label className={tile ? 'switch-tile' : undefined}>
-      <span>{label}{help && <Hint id={helpId} label={name} text={help} />}</span>
+    <label className={tile ? 'switch-tile' : undefined} {...explain.hover}>
+      <span>{label}</span>
       <Unavailable reason={reason} label={name}>
         <input type="checkbox" role={tile ? 'switch' : undefined} checked={checked} disabled={Boolean(reason) || disabled} onChange={event => onChange(event.target.checked)} {...input}
-          // A hint inside the label would otherwise join the switch's name.
-          {...(help && name && !input['aria-label'] ? { 'aria-label':name } : {})}
-          aria-describedby={describedBy(input['aria-describedby'], help && helpId)} />
+          // The explanation sits inside the label, which would otherwise add it to the switch's name.
+          {...(explain.id && name && !input['aria-label'] ? { 'aria-label':name } : {})}
+          {...explain.focus} aria-describedby={describedBy(input['aria-describedby'], explain.id)} />
       </Unavailable>
+      {explain.tip}
     </label>
   );
 }
@@ -50,29 +52,55 @@ interface SegmentedProps<T extends string> {
   onChange: (value: T) => void;
   describedBy?: string;
   reason?: string;
-  // A short explanation, shown in a tooltip beside the legend.
+  // A short explanation of the whole choice, shown after hovering it for a second.
   help?: string;
+  // What each option does, shown after hovering that option or focusing it for a second. With these, `help`
+  // shows on the legend only.
+  optionHelp?: Partial<Record<T, string>>;
   // Extra attributes for each radio, such as data hooks.
   inputProps?: (value: T) => Record<string, string>;
   className?: string;
 }
 
-// Side-by-side switches for one choice, like the canvas row layout.
-export function Segmented<T extends string>({ name, legend, label, optionLabel = (_value, text) => label + ': ' + text, options, value, onChange, describedBy: described, reason = '', help, inputProps, className = 'row-section' }: SegmentedProps<T>) {
-  const helpId = useId();
-  const legendId = useId();
+interface SegmentOptionProps<T extends string> {
+  name: string;
+  option: T;
+  text: string;
+  label: string;
+  checked: boolean;
+  reason: string;
+  help?: string;
+  onChange: (value: T) => void;
+  extra?: Record<string, string>;
+}
+
+function SegmentOption<T extends string>({ name, option, text, label, checked, reason, help, onChange, extra }: SegmentOptionProps<T>) {
+  const explain = useHelp(reason ? undefined : help);
   return (
-    // The group is named by the legend's text alone, not the hint inside it.
-    <fieldset className={className} aria-labelledby={help ? legendId : undefined} aria-describedby={describedBy(described, help && helpId)}>
-      <legend><span id={legendId}>{legend}</span>{help && <Hint id={helpId} label={label} text={help} />}</legend>
+    <Unavailable as="label" reason={reason} label={label} hover={explain.hover}>
+      <input type="radio" name={name} value={option} checked={checked} disabled={Boolean(reason)} aria-label={label} onChange={() => onChange(option)} {...extra}
+        {...explain.focus} aria-describedby={explain.id} />
+      <span>{text}</span>
+      {explain.tip}
+    </Unavailable>
+  );
+}
+
+// Side-by-side switches for one choice, like the canvas row layout.
+export function Segmented<T extends string>({ name, legend, label, optionLabel = (_value, text) => label + ': ' + text, options, value, onChange, describedBy: described, reason = '', help, optionHelp, inputProps, className = 'row-section' }: SegmentedProps<T>) {
+  const explain = useHelp(reason ? undefined : help);
+  // Without per-option explanations the whole choice is the target; with them, its legend.
+  const whole = !optionHelp;
+  return (
+    <fieldset className={className} aria-describedby={describedBy(described, explain.id)} {...(whole ? explain.hover : {})}>
+      <legend {...(whole ? {} : explain.hover)}>{legend}</legend>
       <div className="segments">
         {options.map(([option, text]) => (
-          <Unavailable key={option} as="label" reason={reason} label={optionLabel(option, text)}>
-            <input type="radio" name={name} value={option} checked={value === option} disabled={Boolean(reason)} aria-label={optionLabel(option, text)} onChange={() => onChange(option)} {...inputProps?.(option)} />
-            <span>{text}</span>
-          </Unavailable>
+          <SegmentOption key={option} name={name} option={option} text={text} label={optionLabel(option, text)} checked={value === option} reason={reason}
+            help={optionHelp?.[option]} onChange={onChange} extra={inputProps?.(option)} />
         ))}
       </div>
+      {explain.tip}
     </fieldset>
   );
 }
@@ -86,23 +114,22 @@ interface SelectProps<T extends string> extends Omit<SelectHTMLAttributes<HTMLSe
   // Inline puts the label and select on one row; stacked puts the label above.
   inline?: boolean;
   reason?: string;
-  // A short explanation, shown in a tooltip beside the label.
+  // A short explanation, shown after hovering the label or the select, or focusing it, for a second.
   help?: string;
 }
 
 export function Select<T extends string>({ id, label, options, value, onChange, inline, reason = '', help, ...select }: SelectProps<T>) {
-  const helpId = useId();
-  const hint = help && <Hint id={helpId} label={label} text={help} />;
+  const explain = useHelp(reason ? undefined : help);
   const control = (
     <Unavailable reason={reason} label={label}>
-      <select id={id} value={value} disabled={Boolean(reason)} onChange={event => onChange(event.target.value as T)} {...(inline || help ? { 'aria-label': label } : {})} {...select}
-        aria-describedby={describedBy(select['aria-describedby'], help && helpId)}>
+      <select id={id} value={value} disabled={Boolean(reason)} onChange={event => onChange(event.target.value as T)} {...(inline ? { 'aria-label': label } : {})} {...select}
+        {...explain.focus} aria-describedby={describedBy(select['aria-describedby'], explain.id)}>
         {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
       </select>
     </Unavailable>
   );
-  if (inline) return <label><span>{label}{hint}</span>{control}</label>;
-  return <><label htmlFor={id}>{label}{hint}</label>{control}</>;
+  if (inline) return <label {...explain.hover}><span>{label}</span>{control}{explain.tip}</label>;
+  return <><label htmlFor={id} {...explain.hover}>{label}</label>{control}{explain.tip}</>;
 }
 
 interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {

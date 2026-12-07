@@ -34,7 +34,8 @@ function RowLayoutSettings() {
 function LabelSettings() {
   const { appearance, canvasLabels, save } = useSettings();
   return (
-    <Segmented name="component-labels" legend="Component labels" label="Component labels" help="Shows each component's label after its property ID. When different skips labels that repeat the ID." options={Labels.modes} value={canvasLabels}
+    <Segmented name="component-labels" legend="Component labels" label="Component labels" help="Shows each component's label after its property ID."
+      optionHelp={{ different:'Adds a label only when it differs from the property ID.', always:'Adds every label, even one that repeats the ID.' }} options={Labels.modes} value={canvasLabels}
       reason={canvasReason(appearance, 'show component labels')} onChange={mode => save({ canvasLabels:mode })} />
   );
 }
@@ -43,15 +44,17 @@ function LabelSettings() {
 function OpeningSettings() {
   const { canvasToolbar, save } = useSettings();
   return (
-    <Segmented name="containers-opened" legend="Containers when a module opens" label="Containers when a module opens" help="Collapses or expands every container as a module loads." options={Toolbar.openedModes}
+    <Segmented name="containers-opened" legend="Containers when a module opens" label="Containers when a module opens" optionHelp={{ collapsed:'Collapses every container as a module loads.', expanded:'Expands every level as a module loads.' }} options={Toolbar.openedModes}
       value={canvasToolbar.opened} onChange={mode => save({ canvasToolbar:{ ...canvasToolbar, opened:mode } })} />
   );
 }
 
-// A short tooltip beside a toolbar control's name.
-// A control whose choices say enough has none.
-const toolbarHelp: Partial<Record<Toolbar.ToolbarControl, string>> = {
+// A short tooltip on each toolbar control's added option.
+// What each control's own option adds, shown on hovering that option.
+const toolbarHelp: Record<Toolbar.ToolbarControl, string> = {
+  search: 'Keeps the search field open.',
   results: 'Lists matches under the field, including ones in collapsed containers.',
+  sort: 'Shows the sort modes side by side.',
   containers: 'Adds a button before the search that collapses or expands every container.'
 };
 // Search first, then sort, then the containers button.
@@ -63,7 +66,7 @@ function ToolbarSettings() {
   return (
     <div id="toolbar-controls">
       {toolbarOrder.map(id => (
-        <Segmented key={id} name={'toolbar-' + id} legend={Toolbar.controls[id].label} label={Toolbar.controls[id].label} help={toolbarHelp[id]}
+        <Segmented key={id} name={'toolbar-' + id} legend={Toolbar.controls[id].label} label={Toolbar.controls[id].label} optionHelp={{ always:toolbarHelp[id] }}
           options={[['native', 'Default'], ['always', Toolbar.controls[id].always]] as const} value={canvasToolbar[id]} inputProps={() => ({ 'data-toolbar':id })}
           onChange={mode => save({ canvasToolbar:{ ...canvasToolbar, [id]:mode } })} />
       ))}

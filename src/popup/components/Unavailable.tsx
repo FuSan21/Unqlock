@@ -9,6 +9,8 @@ interface UnavailableProps {
   // Segmented options use their own label as the wrapper; other controls get a span.
   as?: ElementType;
   className?: string;
+  // Hover handlers for an explanation that uses the wrapper as its target, such as a segmented option's.
+  hover?: { ref?: (element: HTMLElement | null) => void; onMouseEnter?: () => void; onMouseLeave?: () => void; onMouseDown?: () => void };
 }
 
 // Places a fixed tooltip above its anchor, or below it when there is no room, kept inside the popup.
@@ -27,7 +29,7 @@ export function placeTip(anchor: HTMLElement | null, tip: HTMLElement | null) {
 // Wraps a control that can be disabled with a reason. The wrapper takes focus and shows the reason
 // as a tooltip, because a disabled control can neither be focused nor show its own title.
 // Once a control has had a reason, it keeps the wrapper, so it never remounts and loses focus.
-export function Unavailable({ reason, label, children, as: Tag = 'span', className }: UnavailableProps) {
+export function Unavailable({ reason, label, children, as: Tag = 'span', className, hover = {} }: UnavailableProps) {
   const hintId = useId();
   const wrapper = useRef<HTMLElement>(null);
   const hint = useRef<HTMLSpanElement>(null);
@@ -38,12 +40,14 @@ export function Unavailable({ reason, label, children, as: Tag = 'span', classNa
   const classes = [className, wrapped.current && 'disabled-explanation', reason && 'has-reason'].filter(Boolean).join(' ') || undefined;
   return (
     <Tag
-      ref={wrapper}
+      ref={(element: HTMLElement | null) => { wrapper.current = element; hover.ref?.(element); }}
       className={classes}
       tabIndex={reason ? 0 : undefined}
       aria-describedby={reason ? hintId : undefined}
       aria-label={reason ? 'Why ' + label + ' is unavailable' : undefined}
-      onMouseEnter={wrapped.current ? place : undefined}
+      onMouseEnter={() => { if (wrapped.current) place(); hover.onMouseEnter?.(); }}
+      onMouseLeave={hover.onMouseLeave}
+      onMouseDown={hover.onMouseDown}
       onFocus={wrapped.current ? place : undefined}
     >
       {children}

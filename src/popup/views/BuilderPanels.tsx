@@ -198,19 +198,20 @@ export function BuilderPanels() {
 
   return (
     <Page id="panels-page">
-      <Note>Always collapsed also stops a panel reopening.</Note>
       <form id="panels-form" aria-busy={busy} onSubmit={event => event.preventDefault()}>
         <fieldset id="panels-fields" disabled={loading}>
           <Card title="Navigation tabs">
-            <Segmented name="navigation-tabs" legend="Tab bar" label="Navigation tabs" help="Hidden removes the bar and closes other tabs." options={tabsOptions} value={tabs}
+            <Segmented name="navigation-tabs" legend="Tab bar" label="Navigation tabs" optionHelp={{ wrapped:'Shows each tab’s full name over as many lines as it needs.', hidden:'Removes the bar and closes other tabs.' }} options={tabsOptions} value={tabs}
               onChange={saveTabs} />
             <Toggle name="navigation-tabs-collapsed" label="Collapse until header hover" checked={collapsed} reason={tabs === 'hidden' ? collapseReason : ''}
               help="Shows the bar while you hover the header." onChange={saveCollapsed} />
           </Card>
           <Card title="History">
-            <Segmented name="history-promotions" legend="Promotion badges" label="Promotion badges" help="Marks promoted saves in History. Hover one to see where, by whom and when." options={promotionsOptions} value={promotions}
+            <Segmented name="history-promotions" legend="Promotion badges" label="Promotion badges" help="Marks promoted saves in History. Hover one to see where, by whom and when."
+              optionHelp={{ icon:'A rocket on each promoted save.', env:'The environments each save was promoted to.' }} options={promotionsOptions} value={promotions}
               onChange={savePromotions} />
-            <Segmented name="history-restores" legend="Restored saves" label="Restored saves" help="Marks restored saves and draws a guide to the save each came from." options={restoresOptions} value={restores}
+            <Segmented name="history-restores" legend="Restored saves" label="Restored saves" help="Marks restored saves with the save each came from."
+              optionHelp={{ hover:'Draws a guide to the source while you hover a badge.', always:'Draws every guide.' }} options={restoresOptions} value={restores}
               onChange={saveRestores} />
           </Card>
           {Panels.panelIds.map(id => {
@@ -226,8 +227,10 @@ export function BuilderPanels() {
             return (
               <Card key={id} title={meta.label}>
                 <Segmented name={id + '-visibility'} legend="Visibility" label={meta.label + ' visibility'} options={visibilityOptions} value={pref.visibility}
+                  optionHelp={{ start:'Collapsed each time you open a module or reload.', always:'Collapsed and kept from reopening.' }}
                   onChange={visibility => save(id, { visibility })} />
                 <Segmented name={id + '-sizing'} legend="Width" label={meta.label + ' width'} options={sizingOptions} value={pref.sizing} reason={locked}
+                  optionHelp={{ custom:'Applied when a module opens.', remember:'Keeps the width you last dragged to.' }}
                   onChange={sizing => save(id, {
                     sizing,
                     ...(sizing === 'custom' && configRef.current[id].width === null ? { width:Panels.width(widths[id]) || 300 } : {})

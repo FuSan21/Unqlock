@@ -1,27 +1,36 @@
-import { useRef } from 'react';
+import { useEffect, useId, useRef, type FocusEvent } from 'react';
 import { placeTip } from './Unavailable';
 
-interface HintProps {
-  // The tooltip's id, which the control it explains also names in aria-describedby.
-  id: string;
-  // The control's name, read out as "About <label>".
-  label: string;
-  text: string;
-}
+// How long a pointer rests on a control, or keyboard focus stays on it, before its explanation shows.
+export const helpDelay = 1000;
 
-// A small info icon beside a control's label that shows a short explanation on hover and keyboard focus,
-// in place of a note under the control. Inside a label, a click on it does not toggle the control.
-export function Hint({ id, label, text }: HintProps) {
-  const button = useRef<HTMLButtonElement>(null);
+// A short explanation for a control, shown in a tooltip once the pointer has rested on `hover`'s element for a
+// second, or keyboard focus on `focus`'s element. The control names `id` in aria-describedby, so a screen reader
+// reads it without waiting. Pressing hides it, so it never covers what is being clicked. Without text it does nothing.
+export function useHelp(text?: string) {
+  const id = useId();
+  const anchor = useRef<HTMLElement | null>(null);
   const tip = useRef<HTMLSpanElement>(null);
-  const place = () => placeTip(button.current, tip.current);
-  return (
-    <span className="hint">
-      <button ref={button} type="button" aria-label={'About ' + label} aria-describedby={id} onMouseEnter={place} onFocus={place}
-        onClick={event => { event.preventDefault(); place(); }}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
-      </button>
-      <span ref={tip} id={id} className="hint-tip" role="tooltip">{text}</span>
-    </span>
-  );
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const hide = () => {
+    clearTimeout(timer.current);
+    tip.current?.removeAttribute('data-open');
+  };
+  const show = () => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      if (!tip.current || !anchor.current?.isConnected) return;
+      tip.current.setAttribute('data-open', '');
+      placeTip(anchor.current, tip.current);
+    }, helpDelay);
+  };
+  if (!text) return { id:undefined, hover:{}, focus:{}, tip:null };
+  return {
+    id,
+    hover:{ ref:(element: HTMLElement | null) => { anchor.current = element; }, onMouseEnter:show, onMouseLeave:hide, onMouseDown:hide },
+    // Only keyboard focus; a click focuses the control too, and has already hidden the tip.
+    focus:{ onFocus:(event: FocusEvent<HTMLElement>) => { if (event.currentTarget.matches(':focus-visible')) show(); }, onBlur:hide },
+    tip:<span ref={tip} id={id} className="hint-tip" role="tooltip">{text}</span>
+  };
 }
