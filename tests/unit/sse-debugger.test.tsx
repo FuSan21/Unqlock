@@ -135,6 +135,26 @@ test.each(apiNames)('runs the module and shows its steps, changes, output and ra
   // The path moves the selection.
   click(within(inspector).getByRole('button', { name:'init' }));
   expect(query('.inspector h2').textContent).toBe('init');
+  // Its edge widens it with Left, stops where the lanes keep 240 px, is remembered, and resets on a double-click.
+  const edge = query('[role="separator"][aria-label="Resize details panel"]');
+  edge.parentElement!.getBoundingClientRect = () => ({ left:0, right:1000, width:1000 }) as DOMRect;
+  press('ArrowLeft', edge);
+  expect(edge.getAttribute('aria-valuenow')).toBe('324');
+  expect(localStorage.getItem('unqlock.sse.inspector')).toBe('324');
+  for (let index = 0; index < 30; index++) press('ArrowLeft', edge);
+  expect(edge.getAttribute('aria-valuenow')).toBe('760');
+  press('ArrowRight', edge);
+  expect(edge.getAttribute('aria-valuenow')).toBe('736');
+  fireEvent.doubleClick(edge);
+  expect(edge.getAttribute('aria-valuenow')).toBe('300');
+  // The component column's edge starts from the width shown and, reset, goes back to the stylesheet's.
+  const column = query('[role="separator"][aria-label="Resize component names"]');
+  column.parentElement!.getBoundingClientRect = () => ({ left:0, right:204, width:204 }) as DOMRect;
+  column.closest('.view')!.getBoundingClientRect = () => ({ left:0, right:900, width:900 }) as DOMRect;
+  press('ArrowRight', column);
+  expect(query('.lanes').style.getPropertyValue('--lane-key')).toBe('228px');
+  fireEvent.doubleClick(column);
+  expect(query('.lanes').style.getPropertyValue('--lane-key')).toBe('');
   press('Escape', document.body);
   expect(document.querySelector('.inspector')).toBeNull();
 

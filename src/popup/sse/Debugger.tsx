@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { keptDays, keptRuns } from '@/lib/sse-history';
 import { inputShapes, inputWrapper, outcome as outcomeOf, parseInput, type IdentityMode, type InputShape, type SseContext, type SseRequest, type SseResponse } from '@/lib/sse-run';
@@ -11,6 +11,7 @@ import { CallTreeView, ServiceLogFilters, ServiceLogResults } from './ServiceLog
 import { stamp, type Run } from './runs';
 import type { StepsMode } from './Steps';
 import { readContext, readModule, run as runModule, stop as stopRun, type TabEnvironment } from './tab';
+import { Resizer } from './Resizer';
 import { useLocalState } from './useLocalState';
 import { useRunHistory } from './useRunHistory';
 import { useServiceLogs } from './useServiceLogs';
@@ -390,20 +391,6 @@ export function Debugger() {
   }
   const formattable = (parsed.ok && input.trim() !== '') || (withMetadata && parsedMetadata.ok && metadata.trim() !== '');
 
-  // The rail's edge: drag it, or arrow keys while it has focus.
-  function resizeStart(event: React.PointerEvent<HTMLDivElement>) {
-    const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
-    handle.dataset.dragging = '';
-    const move = (moved: PointerEvent) => setRail(clampRail(moved.clientX));
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', () => { handle.removeEventListener('pointermove', move); delete handle.dataset.dragging; }, { once:true });
-  }
-  function resizeKey(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    setRail(width => clampRail(width + (event.key === 'ArrowRight' ? 24 : -24)));
-  }
   const expanded = rail >= window.innerWidth * .45;
 
   const changes = run?.trace.sets ?? 0;
@@ -469,8 +456,8 @@ export function Debugger() {
       <div className="progress" data-running={running ? '' : undefined} aria-hidden="true" />
 
       <aside id="request-rail" className="rail" aria-label={area === 'logs' ? 'Service log filters' : 'Request'}>
-        <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Resize request panel" aria-valuenow={rail} aria-valuemin={280} tabIndex={0}
-          onPointerDown={resizeStart} onKeyDown={resizeKey} onDoubleClick={() => setRail(railDefault)} />
+        <Resizer label={area === 'logs' ? 'Resize filters panel' : 'Resize request panel'} width={rail} min={280} grows="right" measure={clientX => clientX}
+          clamp={clampRail} setWidth={setRail} reset={() => setRail(railDefault)} />
         {area === 'logs' ? (
           <section className="request logs-rail">
             <ServiceLogFilters filters={logs.search.filters} setFilters={logs.setFilters} onSearch={search} busy={logs.search.status === 'loading'} moduleId={module?.moduleId}

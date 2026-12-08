@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { chain, describe, duration, path, slowAfter, type Trace, type TraceEvent } from '@/lib/sse-trace';
+import { ColumnResizer, InspectorResizer, useColumnWidth, useInspectorWidth } from './Resizer';
 import { CopyButton, Empty, Glyph, JsonTree, matches, valueMatches } from './views';
 
 export type StepsMode = 'lanes' | 'list';
@@ -20,12 +21,14 @@ interface StepsProps {
 export function Steps({ trace, filter, values, hideSetup, mode, selected, onSelect }: StepsProps) {
   const event = selected ? trace.byId.get(selected) : undefined;
   const shown = useShown(trace, filter, values, hideSetup);
+  const [inspector, setInspector] = useInspectorWidth();
   if (!trace.events.length) return <Empty>Unqork returned no event log for this run. The Raw view has the full response.</Empty>;
   return (
-    <div className="work" data-inspector={event ? 'open' : 'closed'}>
+    <div className="work" data-inspector={event ? 'open' : 'closed'} style={{ ['--inspector' as string]:inspector + 'px' }}>
       <div className="view" id="steps-view">
         {mode === 'lanes' ? <Lanes trace={trace} shown={shown} selected={selected} onSelect={onSelect} /> : <List trace={trace} shown={shown} selected={selected} onSelect={onSelect} />}
       </div>
+      {event && <InspectorResizer width={inspector} setWidth={setInspector} />}
       {event && <Inspector trace={trace} event={event} onSelect={onSelect} />}
     </div>
   );
@@ -162,12 +165,16 @@ function Lanes({ trace, shown, selected, onSelect }: ViewProps) {
     next.focus();
   }
 
+  const [keyWidth, setKeyWidth] = useColumnWidth('unqlock.sse.laneKey');
   if (!lanes.length) return <Empty>{shown.none}</Empty>;
   return (
     <div ref={grid} className="lanes" data-focused={related ? '' : undefined} role="grid" aria-label="Steps by component" aria-rowcount={lanes.length + 1}
-      style={{ ['--steps' as string]:trace.steps.length }} onKeyDown={key}>
+      style={{ ['--steps' as string]:trace.steps.length, ...(keyWidth ? { ['--lane-key' as string]:keyWidth + 'px' } : {}) }} onKeyDown={key}>
       <div className="lanes-row lanes-head" role="row">
-        <div className="lane-head" role="columnheader">Component</div>
+        <div className="lane-head" role="columnheader">Component
+          <ColumnResizer label="Resize component names" width={keyWidth} setWidth={setKeyWidth} min={120}
+            max={handle => handle.closest('.view')!.getBoundingClientRect().width - 122} />
+        </div>
         {trace.steps.map(step => (
           <div key={step.tick} role="columnheader" title={`${step.events} events, ${step.changes} values set (Unqork tick ${step.tick})`}>
             <span className="step-name">Step {step.number}</span><span className="step-meta">{step.ms === undefined ? '' : duration(step.ms)}</span>

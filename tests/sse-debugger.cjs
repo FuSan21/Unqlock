@@ -152,6 +152,15 @@ const serviceLogs = [
     if (process.env.SSE_SCREENSHOTS) await debuggerWindow.screenshot({ path:path.join(process.env.SSE_SCREENSHOTS, 'chrome-service-log.png') });
     await debuggerWindow.locator('.calls-summary').getByRole('button', { name:'1 failed' }).click();
     assert.equal(await debuggerWindow.locator('#call-title').textContent(), 'docusign');
+    // The details panel's edge drags like the rail's: 120 px further left makes it 120 px wider.
+    const panelWidth = async () => (await debuggerWindow.locator('aside.inspector').boundingBox()).width;
+    const before = await panelWidth();
+    const edge = await debuggerWindow.getByRole('separator', { name:'Resize details panel' }).boundingBox();
+    await debuggerWindow.mouse.move(edge.x + edge.width / 2, edge.y + 40);
+    await debuggerWindow.mouse.down();
+    await debuggerWindow.mouse.move(edge.x + edge.width / 2 - 120, edge.y + 40, { steps:4 });
+    await debuggerWindow.mouse.up();
+    assert.ok(Math.abs(await panelWidth() - before - 120) <= 2, `details panel ${before} → ${await panelWidth()}`);
     if (process.env.SSE_SCREENSHOTS) {
       await debuggerWindow.screenshot({ path:path.join(process.env.SSE_SCREENSHOTS, 'chrome-service-log-call.png') });
       await debuggerWindow.emulateMedia({ colorScheme:'dark' });

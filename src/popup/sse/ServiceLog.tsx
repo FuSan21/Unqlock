@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import { callKind, callName, callTarget, filterProblem, timeChoices, visibleCalls, type CallNode, type CallTree, type BodyFilter, type LogFilters, type ServiceLog, type StatusFilter, type TypeFilter } from '@/lib/service-logs';
 import { duration } from '@/lib/sse-trace';
 import { stamp } from './runs';
+import { ColumnResizer, InspectorResizer, useColumnWidth, useInspectorWidth } from './Resizer';
 import type { Search, TreeState } from './useServiceLogs';
 import { CopyButton, Empty, JsonTree } from './views';
 
@@ -46,6 +47,7 @@ export function CallTreeView({ state, titles, selected, onSelect, onRetry, onMor
   const [filter, setFilter] = useState('');
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [inspector, setInspector] = useInspectorWidth();
   const tree = state?.status === 'ready' ? state.tree : undefined;
   // A new tree starts open and unfiltered.
   useEffect(() => { setCollapsed(new Set()); setFilter(''); setErrorsOnly(false); }, [tree?.rootId]);
@@ -74,7 +76,7 @@ export function CallTreeView({ state, titles, selected, onSelect, onRetry, onMor
           onClick={() => setErrorsOnly(!errorsOnly)}>Errors only <span className="count">{state.tree.stats.failed}</span></button>
         <button type="button" className="link" onClick={onRetry} title="Read this service log again">Refresh</button>
       </div>
-      <div className="work" data-inspector={node ? 'open' : 'closed'}>
+      <div className="work" data-inspector={node ? 'open' : 'closed'} style={{ ['--inspector' as string]:inspector + 'px' }}>
         <div className="view">
           {shown.length ? <Calls tree={state.tree} shown={shown} titles={titles} selected={selected} onSelect={onSelect} collapsed={collapsed} toggle={toggle} narrowed={Boolean(filter.trim()) || errorsOnly} />
             : <Empty>No calls match{filter.trim() ? ` “${filter.trim()}”` : ''}{errorsOnly ? ' among the failed ones' : ''}.</Empty>}
@@ -86,6 +88,7 @@ export function CallTreeView({ state, titles, selected, onSelect, onRetry, onMor
             </p>
           )}
         </div>
+        {node && <InspectorResizer width={inspector} setWidth={setInspector} />}
         {node && <CallInspector tree={state.tree} node={node} titles={titles} onSelect={onSelect} onList={onList} />}
       </div>
     </>
@@ -158,11 +161,16 @@ function Calls({ tree, shown, titles, selected, onSelect, collapsed, toggle, nar
     handled();
   };
   const ticks = [0, .5, 1];
+  const [nameWidth, setNameWidth] = useColumnWidth('unqlock.sse.callName');
   return (
-    <div className="calls" role="tree" aria-label="Calls in this service log" aria-multiselectable="false">
-      <div className="calls-head" aria-hidden="true">
-        <span>Call</span><span>Code</span><span className="num">Time</span>
-        <span className="axis">{ticks.map(tick => <i key={tick} style={{ left:percent(tick, 1) }}>{duration(Math.round(tree.span * tick))}</i>)}</span>
+    <div className="calls" role="tree" aria-label="Calls in this service log" aria-multiselectable="false" style={nameWidth ? { ['--call-name' as string]:nameWidth + 'px' } : undefined}>
+      <div className="calls-head">
+        <span><span aria-hidden="true">Call</span>
+          <ColumnResizer label="Resize call names" width={nameWidth} setWidth={setNameWidth} min={140}
+            max={handle => handle.closest('.calls')!.getBoundingClientRect().width - 62 - 70 - 160} />
+        </span>
+        <span aria-hidden="true">Code</span><span className="num" aria-hidden="true">Time</span>
+        <span className="axis" aria-hidden="true">{ticks.map(tick => <i key={tick} style={{ left:percent(tick, 1) }}>{duration(Math.round(tree.span * tick))}</i>)}</span>
       </div>
       {shown.map(node => {
         const open = node.children.length > 0 && (narrowed || !collapsed.has(node.id));
