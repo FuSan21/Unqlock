@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { windowKeys } from '@/lib/sse-debugger';
 import { chain, describe, duration, path, slowAfter, type Trace, type TraceEvent } from '@/lib/sse-trace';
 import { ColumnResizer, InspectorResizer, useColumnWidth, useInspectorWidth } from './Resizer';
 import { CopyButton, Empty, Glyph, JsonTree, matches, valueMatches } from './views';
@@ -165,7 +166,7 @@ function Lanes({ trace, shown, selected, onSelect }: ViewProps) {
     next.focus();
   }
 
-  const [keyWidth, setKeyWidth] = useColumnWidth('unqlock.sse.laneKey');
+  const [keyWidth, setKeyWidth] = useColumnWidth(windowKeys.laneKey);
   if (!lanes.length) return <Empty>{shown.none}</Empty>;
   return (
     <div ref={grid} className="lanes" data-focused={related ? '' : undefined} role="grid" aria-label="Steps by component" aria-rowcount={lanes.length + 1}

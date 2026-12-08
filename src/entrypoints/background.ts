@@ -199,9 +199,10 @@ export default defineBackground(() => {
       })());
     }
     // Detach dev overlay and the Unqlock SSE debugger are read and changed here, since a floating menu
-    // frame may have no permissions API. They share one unqork.io grant.
+    // frame may have no permissions API. They share one unqork.io grant. The prompt window sets them too, when it
+    // imports a file holding Debug tools.
     if (message?.type === 'devOverlay.state' || message?.type === 'devOverlay.set') {
-      if (!fromPage(sender, '/popup.html')) return;
+      if (!fromPage(sender, '/popup.html') && !fromPage(sender, Access.page)) return;
       const key = message.option === 'debugger' ? SseDebugger.key : DevOverlay.key;
       const other = key === DevOverlay.key ? SseDebugger.key : DevOverlay.key;
       return reply(respond, serial(async () => {

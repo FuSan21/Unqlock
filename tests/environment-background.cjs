@@ -290,6 +290,8 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     // The option itself is read and changed here, for menus without a permissions API.
     assert.deepEqual({ ...await send({ type:'devOverlay.state' }, embedded) }, { ok:true, on:true });
     assert.equal(await send({ type:'devOverlay.state' }, page), undefined, 'Pages cannot read it');
+    // The prompt window sets it when it imports a file holding Debug tools.
+    assert.deepEqual({ ...await send({ type:'devOverlay.state' }, { url:'extension://test/prompt.html?kind=import', frameId:0 }) }, { ok:true, on:true });
     assert.equal(await send({ type:'devOverlay.set', on:false }, { url:'https://evil.test/', frameId:0, tab:{ id:7 } }), undefined);
     assert.deepEqual({ ...await send({ type:'devOverlay.set', on:false }, embedded) }, { ok:true, on:false });
     assert.equal(overlayOn, false);

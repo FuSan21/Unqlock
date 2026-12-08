@@ -1,5 +1,6 @@
 // A panel edge that resizes it: drag it, use the arrow keys while it has focus, or double-click to reset.
 import type { KeyboardEvent, PointerEvent } from 'react';
+import { windowKeys } from '@/lib/sse-debugger';
 import { useLocalState } from './useLocalState';
 
 type SetWidth = (next: (width: number) => number) => void;
@@ -47,14 +48,13 @@ export function Resizer({ label, width, min, measure, grows, clamp, setWidth, re
 }
 
 // The details panel beside Steps and beside a service log's calls: one width for both, kept in this window's storage.
-const inspectorKey = 'unqlock.sse.inspector';
 const inspectorDefault = 300;
 const inspectorMin = 240;
 // The lanes or calls beside it keep at least this much.
 const workMin = 240;
 
 export function useInspectorWidth() {
-  return useLocalState(inspectorKey, stored => Math.max(inspectorMin, Math.round(Number(stored) || inspectorDefault)));
+  return useLocalState(windowKeys.inspector, stored => Math.max(inspectorMin, Math.round(Number(stored) || inspectorDefault)));
 }
 
 // The inspector's edge, a child of the `.work` grid it sits in, which is what the width is measured against.

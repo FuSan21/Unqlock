@@ -5,8 +5,10 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const project = path.resolve(__dirname, '..');
-// React DOM is bundled with the popup, or into a chunk the extension pages share (jsx-runtime) when several use it.
-const popup = fs.readdirSync(path.join(project, 'dist/firefox/chunks')).filter(name => /^(popup|jsx-runtime)-[\w-]+\.js$/.test(name)).map(name => 'chunks/' + name);
+// React DOM is bundled into whichever chunk the extension pages share, which Rollup names after its first module,
+// so the chunk is found by React DOM's license header rather than by its name.
+const chunks = path.join(project, 'dist/firefox/chunks');
+const popup = fs.readdirSync(chunks).filter(name => name.endsWith('.js') && fs.readFileSync(path.join(chunks, name), 'utf8').includes('react-dom.production.js')).map(name => 'chunks/' + name);
 const result = spawnSync(process.execPath, [path.join(project, 'node_modules/web-ext/bin/web-ext.js'), 'lint', '--source-dir', 'dist/firefox', '--output', 'json'], { cwd:project, encoding:'utf8', maxBuffer:64 * 1024 * 1024 });
 let report;
 try { report = JSON.parse(result.stdout.slice(result.stdout.indexOf('{'))); }

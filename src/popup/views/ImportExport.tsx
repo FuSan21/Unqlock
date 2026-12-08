@@ -9,7 +9,7 @@ import { useEnvironment } from '../environment';
 import { usePageLeave } from '../pages';
 import { embedded, firefox } from '../runtime';
 import { useSettings } from '../settings';
-import { chosenSections, importSections, origin, readFile, storedKeys } from '../transfer';
+import { accessNote, chosenSections, exportText, importSections, origin, readFile } from '../transfer';
 interface Message { text: string; error?: boolean }
 interface Review { parsed: Transfer.Parsed; summary: string; chosen: Transfer.SectionId[] }
 
@@ -35,10 +35,7 @@ export function ImportExport() {
   const reviewButton = useRef<HTMLButtonElement>(null);
   const sections = useRef<HTMLFieldSetElement>(null);
 
-  async function exportJson() {
-    const stored = await api.storage.local.get(storedKeys);
-    return Transfer.stringify(stored, { version:api.runtime.getManifest().version });
-  }
+  const exportJson = () => exportText(api.runtime.getManifest().version);
   async function copyText(value: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -79,14 +76,14 @@ export function ImportExport() {
     setBusy(true);
     setImportMessage({ text:'Importing…' });
     try {
-      const { update, names, missingOrigins } = await importSections(review.parsed, chosen, replace => environment.message({ type:'environment.save', replace }));
+      const { update, names, missingOrigins, needsAccess } = await importSections(review.parsed, chosen, replace => environment.message({ type:'environment.save', replace }));
       settings.show(update);
       // Finish in one render, with the buttons enabled, so focus can return to Review.
       flushSync(() => {
         setBusy(false);
         cancel();
         setText('');
-        setImportMessage({ text:'Imported ' + names + '.' + (chosen.includes('environments') && (missingOrigins ?? environment.missingOrigins).length ? ' Open Environments to enable automatic badges on custom domains.' : '') });
+        setImportMessage({ text:'Imported ' + names + '.' + (chosen.includes('environments') && (missingOrigins ?? environment.missingOrigins).length ? ' Open Environments to enable automatic badges on custom domains.' : '') + accessNote(needsAccess) });
       });
       reviewButton.current?.focus();
     } catch (error) { setImportMessage({ text:'Not imported. ' + ((error as Error).message || 'Try again.'), error:true }); }

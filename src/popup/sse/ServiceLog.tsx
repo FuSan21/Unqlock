@@ -3,6 +3,7 @@
 // call that only waited on the calls it made reads hollow and the one that spent the time stands out.
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { callKind, callName, callTarget, filterProblem, timeChoices, visibleCalls, type CallNode, type CallTree, type BodyFilter, type LogFilters, type ServiceLog, type StatusFilter, type TypeFilter } from '@/lib/service-logs';
+import { windowKeys } from '@/lib/sse-debugger';
 import { duration } from '@/lib/sse-trace';
 import { stamp } from './runs';
 import { ColumnResizer, InspectorResizer, useColumnWidth, useInspectorWidth } from './Resizer';
@@ -161,7 +162,7 @@ function Calls({ tree, shown, titles, selected, onSelect, collapsed, toggle, nar
     handled();
   };
   const ticks = [0, .5, 1];
-  const [nameWidth, setNameWidth] = useColumnWidth('unqlock.sse.callName');
+  const [nameWidth, setNameWidth] = useColumnWidth(windowKeys.callName);
   return (
     <div className="calls" role="tree" aria-label="Calls in this service log" aria-multiselectable="false" style={nameWidth ? { ['--call-name' as string]:nameWidth + 'px' } : undefined}>
       <div className="calls-head">

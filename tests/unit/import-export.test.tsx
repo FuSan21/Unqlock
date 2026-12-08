@@ -20,11 +20,22 @@ test.each(apiNames)('export by copy and download, review and import by paste and
     historyPromotions:false,
     historyRestores:'always',
     floating:{ enabled:true, mode:'draggable', corner:'top-right' },
+    devOverlayDetach:false,
+    sseDebugger:true,
+    sseDebuggerReplace:true,
+    sseDebuggerKeepRuns:true,
     environment:{ badge:true, blockProduction:true, autoDiscover:false, groups:[{ id:'org', name:'Org', domains:[{ hostname:'org-prod.unqork.io', environment:'production' }] }] }
   };
+  // The debugger window's preferences, in the localStorage every extension page shares, and a kept run.
+  localStorage.clear();
+  localStorage.setItem('unqlock.sse.rail', '400');
+  localStorage.setItem('unqlock.sse.inspector', '360');
+  localStorage.setItem('unqlock.sse.values', 'true');
+  localStorage.setItem('unqlock.sse.inputShape', 'query');
+  localStorage.setItem('unqlock.sse.runs', '[]');
   const memory = memoryStorage(original);
   const store = memory.data as Store;
-  const messages: { replace?: unknown }[] = [];
+  const messages: { type?: string; replace?: unknown }[] = [];
   let clipboard = '';
   let clipboardBlocked = false;
   let downloaded: { href: string; name: string } | undefined;
@@ -43,8 +54,15 @@ test.each(apiNames)('export by copy and download, review and import by paste and
       ...(apiName === 'browser' ? { getBrowserInfo:async () => ({ name:'Firefox' }) } : {}),
       getManifest:() => ({ version:'9.9.9' }),
       getURL:(file: string) => 'https://extension.test/' + file.replace(/^\//, ''),
-      sendMessage:async (message: { type: string; replace?: unknown }) => {
+      sendMessage:async (message: { type: string; replace?: unknown; on?: boolean; option?: string }) => {
         messages.push(message);
+        // Like the background without access to Unqork's builders: an option turns off, but not on.
+        if (message.type === 'devOverlay.set') {
+          const key = message.option === 'debugger' ? 'sseDebugger' : 'devOverlayDetach';
+          if (message.on) return { ok:true, on:false, needsAccess:true };
+          store[key] = false;
+          return { ok:true, on:false };
+        }
         let config = Environment.settings(store.environment);
         if (message.type === 'environment.save' && message.replace) { config = Environment.settings(message.replace); store.environment = structuredClone(config); }
         return { ok:true, config, missingOrigins:Environment.customOrigins(config) };
@@ -83,6 +101,8 @@ test.each(apiNames)('export by copy and download, review and import by paste and
   expect(exported.settings.historyRestores).toBe('always');
   expect(exported.settings.floating).toEqual({ enabled:true, mode:'draggable', corner:'top-right' });
   expect(exported.settings.environment).toEqual(original.environment);
+  expect([exported.settings.devOverlayDetach, exported.settings.sseDebugger, exported.settings.sseDebuggerReplace, exported.settings.sseDebuggerKeepRuns]).toEqual([false, true, true, true]);
+  expect(exported.settings.sseDebuggerWindow).toEqual({ inputShape:'query', values:true, hideSetup:false, includeMetadata:false, rail:400, inspector:360 });
   click('export-download'); await settle();
   expect(downloaded!.name).toMatch(/^unqlock-settings-\d{4}-\d{2}-\d{2}\.json$/);
   expect(downloaded!.href).toMatch(/^data:application\/json;charset=utf-8,/);
@@ -96,7 +116,7 @@ test.each(apiNames)('export by copy and download, review and import by paste and
 
   // Invalid input is rejected before anything is written.
   const paste = (text: string) => { type('import-text', text); click('import-review'); };
-  for (const [text, message] of [['', /Paste exported settings/], ['{', /not valid JSON/], ['{"a":1}', /not an Unqlock settings export/], ['{"unqlock":2,"settings":{}}', /newer version/], ['{"unqlock":1,"settings":{}}', /no settings/], ['{"unqlock":1,"settings":{"floating":[]}}', /floating value must be an object/], ['{"unqlock":1,"settings":{"canvasLabels":"off"}}', /canvasLabels value must be/], ['{"unqlock":1,"settings":{"componentTheme":"neon"}}', /componentTheme value must be/], ['{"unqlock":1,"settings":{"navigationTabsCollapsed":"yes"}}', /navigationTabsCollapsed value must be true or false/], ['{"unqlock":1,"settings":{"navigationTabs":true}}', /navigationTabs value must be/], ['{"unqlock":1,"settings":{"historyPromotions":1}}', /historyPromotions value must be "native", "icon" or "env"/], ['{"unqlock":1,"settings":{"historyRestores":true}}', /historyRestores value must be "native", "hover" or "always"/]] as const) {
+  for (const [text, message] of [['', /Paste exported settings/], ['{', /not valid JSON/], ['{"a":1}', /not an Unqlock settings export/], ['{"unqlock":2,"settings":{}}', /newer version/], ['{"unqlock":1,"settings":{}}', /no settings/], ['{"unqlock":1,"settings":{"floating":[]}}', /floating value must be an object/], ['{"unqlock":1,"settings":{"canvasLabels":"off"}}', /canvasLabels value must be/], ['{"unqlock":1,"settings":{"componentTheme":"neon"}}', /componentTheme value must be/], ['{"unqlock":1,"settings":{"navigationTabsCollapsed":"yes"}}', /navigationTabsCollapsed value must be true or false/], ['{"unqlock":1,"settings":{"navigationTabs":true}}', /navigationTabs value must be/], ['{"unqlock":1,"settings":{"historyPromotions":1}}', /historyPromotions value must be "native", "icon" or "env"/], ['{"unqlock":1,"settings":{"historyRestores":true}}', /historyRestores value must be "native", "hover" or "always"/], ['{"unqlock":1,"settings":{"sseDebugger":"yes"}}', /sseDebugger value must be true or false/], ['{"unqlock":1,"settings":{"sseDebuggerWindow":[]}}', /sseDebuggerWindow value must be an object/]] as const) {
     paste(text);
     expect(importStatus()).toMatch(message);
     expect(byId('import-preview').hidden).toBe(true);
@@ -128,7 +148,7 @@ test.each(apiNames)('export by copy and download, review and import by paste and
   paste(JSON.stringify(incoming));
   expect(byId('import-preview').hidden).toBe(false);
   expect(byId('import-summary').textContent).toMatch(/^Unqlock 9\.9\.9 · exported .+\. Choose the settings to replace:$/);
-  expect(boxes().map(box => box.name)).toEqual(['style', 'layout', 'panels', 'environments', 'launcher']);
+  expect(boxes().map(box => box.name)).toEqual(['style', 'layout', 'panels', 'environments', 'launcher', 'debug']);
   expect(boxes().every(box => box.checked)).toBe(true);
   expect(document.activeElement).toBe(boxes()[0]);
   // Escape dismisses the review first and keeps the page open.
@@ -203,6 +223,21 @@ test.each(apiNames)('export by copy and download, review and import by paste and
   expect(store.historyPromotions).toBe('icon');
   expect(store.historyRestores).toBe('native');
   expect(messages.filter(message => message.replace)).toHaveLength(1);
+
+  // Debug tools: the file turns Detach on, which needs access this browser lacks, and the debugger and Keep past
+  // runs off, which deletes the kept runs; the window's preferences replace this browser's.
+  const debug = structuredClone(exported);
+  Object.assign(debug.settings, { devOverlayDetach:true, sseDebugger:false, sseDebuggerReplace:false, sseDebuggerKeepRuns:false, sseDebuggerWindow:{ rail:500, inputShape:'body', hideSetup:true } });
+  paste(JSON.stringify(debug));
+  choose(['debug']);
+  click('import-apply'); await settle();
+  expect(importStatus()).toBe('Imported Debug tools. Turn on Detach dev overlay in Debug tools to allow access to Unqork.');
+  expect([store.devOverlayDetach, store.sseDebugger, store.sseDebuggerReplace, store.sseDebuggerKeepRuns]).toEqual([false, false, false, false]);
+  expect(messages.filter(message => message.type === 'devOverlay.set')).toEqual([{ type:'devOverlay.set', on:true }, { type:'devOverlay.set', on:false, option:'debugger' }]);
+  expect(localStorage.getItem('unqlock.sse.runs')).toBeNull();
+  expect(['rail', 'inspector', 'values', 'hideSetup', 'inputShape'].map(name => localStorage.getItem('unqlock.sse.' + name))).toEqual(['500', null, 'false', 'true', 'body']);
+  expect(store.navigationTabs).toBe('native');
+
   pick({ name:'huge.json', size:2 * 1024 * 1024, text:async () => '' }); await settle();
   expect(importStatus()).toMatch(/larger than 1 MB/);
 

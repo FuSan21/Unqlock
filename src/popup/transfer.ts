@@ -1,9 +1,21 @@
 // Import steps shared by Import & export and the prompt window's file import.
 import { api } from '@/lib/api';
 import * as Environment from '@/lib/environment';
+import { send } from '@/lib/messages';
+import * as SseDebugger from '@/lib/sse-debugger';
+import { clearRuns } from '@/lib/sse-history';
 import * as Transfer from '@/lib/settings-transfer';
 
 export const { storedKeys } = Transfer;
+
+// What an export holds: storage, and the debugger window's preferences from this page's localStorage, which every
+// extension page shares.
+export async function exportText(version: string) {
+  const stored = await api.storage.local.get(storedKeys);
+  return Transfer.stringify(stored, { version, debuggerWindow:SseDebugger.readWindowPrefs(localStorage) });
+}
+
+const overlayNames = { detach:'Detach dev overlay', debugger:'Unqlock SSE debugger' } as const;
 
 // A chosen file's text, refusing anything an export could not be.
 export async function readFile(file: File) {
@@ -28,8 +40,26 @@ export function chosenSections(parsed: Transfer.Parsed, chosen: Transfer.Section
 // domains, so environments go to it; the rest is written here.
 export async function importSections(parsed: Transfer.Parsed, chosen: Transfer.SectionId[], saveEnvironment: (replace: Environment.EnvironmentSettings) => Promise<{ missingOrigins: string[] }>) {
   const stored = await api.storage.local.get(storedKeys);
-  const { update, environment } = Transfer.apply(parsed, chosen, stored);
+  const { update, environment, overlay, debuggerWindow } = Transfer.apply(parsed, chosen, stored);
   const saved = environment ? await saveEnvironment(environment) : null;
   if (Object.keys(update).length) await api.storage.local.set(update);
-  return { update, names:chosen.map(id => Transfer.sections[id]).join(', '), missingOrigins:saved?.missingOrigins ?? null };
+  // Turning Keep past runs off deletes the runs it kept, as its switch does; open debugger windows follow.
+  if (update[SseDebugger.keepRunsKey] === false) clearRuns(localStorage);
+  if (debuggerWindow) SseDebugger.writeWindowPrefs(localStorage, debuggerWindow);
+  // The background saves these two only once the browser holds access to Unqork's builders, and gives the access
+  // back when both are off. An option the file turns on without that access is named, to turn on in Debug tools.
+  const needsAccess: string[] = [];
+  if (overlay) {
+    for (const option of ['detach', 'debugger'] as const) {
+      const result = await send({ type:'devOverlay.set', on:overlay[option], ...(option === 'debugger' ? { option } : {}) }, 'Could not save ' + overlayNames[option] + '.');
+      if (result.needsAccess) needsAccess.push(overlayNames[option]);
+    }
+  }
+  return { update, names:chosen.map(id => Transfer.sections[id]).join(', '), missingOrigins:saved?.missingOrigins ?? null, needsAccess };
+}
+
+// The note after an import that left an option off for want of access.
+export function accessNote(needsAccess: string[]) {
+  if (!needsAccess.length) return '';
+  return ' Turn on ' + needsAccess.join(' and ') + ' in Debug tools to allow access to Unqork.';
 }

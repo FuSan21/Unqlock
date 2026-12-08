@@ -12,18 +12,14 @@ import { stamp, type Run } from './runs';
 import type { StepsMode } from './Steps';
 import { readContext, readModule, run as runModule, stop as stopRun, type TabEnvironment } from './tab';
 import { Resizer } from './Resizer';
+import { windowKeys } from '@/lib/sse-debugger';
 import { useLocalState } from './useLocalState';
 import { useRunHistory } from './useRunHistory';
 import { useServiceLogs } from './useServiceLogs';
 
 const tab = Number(params().get('tab'));
-const railKey = 'unqlock.sse.rail';
-// The value search and setup switches, kept with the rail's width in this window's own storage.
-const valuesKey = 'unqlock.sse.values';
-const setupKey = 'unqlock.sse.hideSetup';
-// Where the input goes, kept the same way.
-const shapeKey = 'unqlock.sse.inputShape';
-const metadataKey = 'unqlock.sse.includeMetadata';
+// The rail's width, the view switches and where the input goes are kept in this window's own storage, under
+// windowKeys (src/lib/sse-debugger.ts), which Import & export also reads.
 const railDefault = 340;
 
 const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
@@ -36,9 +32,9 @@ export function Debugger() {
   const [environment, setEnvironment] = useState<TabEnvironment>();
   const [unavailable, setUnavailable] = useState<string>();
   const [input, setInput] = useState('');
-  const [shape, setShape] = useLocalState<InputShape>(shapeKey, stored => inputShapes.find(each => each.id === stored)?.id ?? 'data', value => value);
+  const [shape, setShape] = useLocalState<InputShape>(windowKeys.inputShape, stored => inputShapes.find(each => each.id === stored)?.id ?? 'data', value => value);
   // Include metadata adds the body's metadata beside data, typed in its own field.
-  const [withMetadata, setWithMetadata] = useLocalState(metadataKey, stored => stored === 'true');
+  const [withMetadata, setWithMetadata] = useLocalState(windowKeys.includeMetadata, stored => stored === 'true');
   const [metadata, setMetadata] = useState('');
   const [submissionId, setSubmissionId] = useState('');
   const [validate, setValidate] = useState(false);
@@ -59,11 +55,11 @@ export function Debugger() {
   const [view, setView] = useState<ViewId>('steps');
   const [stepsMode, setStepsMode] = useState<StepsMode>('lanes');
   const [filter, setFilter] = useState('');
-  const [values, setValues] = useLocalState(valuesKey, stored => stored === 'true');
-  const [hideSetup, setHideSetup] = useLocalState(setupKey, stored => stored === 'true');
+  const [values, setValues] = useLocalState(windowKeys.values, stored => stored === 'true');
+  const [hideSetup, setHideSetup] = useLocalState(windowKeys.hideSetup, stored => stored === 'true');
   const [rerun, setRerun] = useState(0);
   const [selected, setSelected] = useState<string>();
-  const [rail, setRail] = useLocalState(railKey, stored => clampRail(Number(stored) || railDefault));
+  const [rail, setRail] = useLocalState(windowKeys.rail, stored => clampRail(Number(stored) || railDefault));
   const [railOpen, setRailOpen] = useState(false);
   const inputField = useRef<HTMLTextAreaElement>(null);
   const metadataField = useRef<HTMLTextAreaElement>(null);

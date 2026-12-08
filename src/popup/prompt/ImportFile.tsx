@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { send } from '@/lib/messages';
 import * as Transfer from '@/lib/settings-transfer';
 import { SectionToggles } from '../components/SectionToggles';
-import { chosenSections, importSections, origin, readFile } from '../transfer';
+import { accessNote, chosenSections, importSections, origin, readFile } from '../transfer';
 
 interface Review { parsed: Transfer.Parsed; name: string; from: string; chosen: Transfer.SectionId[] }
-interface Done { names: string; badges: boolean }
+interface Done { names: string; badges: boolean; access: string }
 
 // Firefox closes its toolbar popup when a file picker opens, so files are chosen here instead, by
 // dropping one or through the picker, then reviewed and imported like Import & export does.
@@ -51,7 +51,7 @@ export function ImportFile({ onBusy }: { onBusy: (busy: boolean) => void }) {
         const response = await send({ type:'environment.save', replace }, 'Could not save environment settings.');
         return { missingOrigins:response.missingOrigins || [] };
       });
-      setDone({ names:result.names, badges:chosen.includes('environments') && Boolean(result.missingOrigins?.length) });
+      setDone({ names:result.names, badges:chosen.includes('environments') && Boolean(result.missingOrigins?.length), access:accessNote(result.needsAccess) });
     } catch (reason) { setError((reason as Error).message || 'Try again.'); }
     finally { setBusy(false); }
   }
@@ -66,7 +66,7 @@ export function ImportFile({ onBusy }: { onBusy: (busy: boolean) => void }) {
     <section className="prompt-result" data-state="success" aria-labelledby="prompt-title">
       <span className="prompt-mark" aria-hidden="true">✓</span>
       <h1 id="prompt-title">Settings imported</h1>
-      <p role="status" id="prompt-import-done">Imported {done.names}.{done.badges ? ' Open Environments to enable automatic badges on custom domains.' : ''}</p>
+      <p role="status" id="prompt-import-done">Imported {done.names}.{done.badges ? ' Open Environments to enable automatic badges on custom domains.' : ''}{done.access}</p>
       <div className="prompt-actions"><button ref={close} id="prompt-close" className="primary" type="button" onClick={() => window.close()}>Done</button></div>
     </section>
   );
