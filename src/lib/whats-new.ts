@@ -18,7 +18,7 @@ export interface Release {
 }
 
 export const releases: Release[] = [
-  { version:'1.10.0', items:[
+  { version:'1.10.0', date:'2026-12-09', items:[
     { title:"Site access, in one place", text:"Unqlock now works on Unqork's own sites from install, without asking each feature for access, and on a custom domain only once you allow it. If your browser holds access back, the home menu says so, pages that depend on it show **No access**, and controls that need it explain why and ask when clicked. Changes made in the browser's own settings show at once. The new **Site access** page lists every site with what the browser allows.", page:'access-page' },
     { title:"Collapse all containers", text:"a **Collapse all** button beside the canvas search collapses every container in the module, or expands them all again. **Containers when a module opens**, in **Canvas layout**, can open every module with its containers **All collapsed** or **All expanded**.", page:'layout-page' },
     { title:"Setting explanations", text:"rest the pointer on a setting for a second, or reach it with the keyboard, to see what it does. The explanations replace most of the notes under the controls." },
