@@ -4,12 +4,16 @@ import { keptDays, keptRuns } from '@/lib/sse-history';
 import { inputShapes, inputWrapper, outcome as outcomeOf, parseInput, type IdentityMode, type InputShape, type SseContext, type SseRequest, type SseResponse } from '@/lib/sse-run';
 import { buildTrace, duration } from '@/lib/sse-trace';
 import { params } from '../runtime';
-import { CopyId, RunResult, views, type ViewId } from './Result';
+import { emptyFilters, type LogFilters, type ServiceLog } from '@/lib/service-logs';
+import { TabList } from '../components/Tabs';
+import { CopyId, logIdOf, RunResult, views, type ViewId } from './Result';
+import { CallTreeView, ServiceLogFilters, ServiceLogResults } from './ServiceLog';
 import { stamp, type Run } from './runs';
 import type { StepsMode } from './Steps';
-import { readContext, run as runModule, stop as stopRun, type TabEnvironment } from './tab';
+import { readContext, readModule, run as runModule, stop as stopRun, type TabEnvironment } from './tab';
 import { useLocalState } from './useLocalState';
 import { useRunHistory } from './useRunHistory';
+import { useServiceLogs } from './useServiceLogs';
 
 const tab = Number(params().get('tab'));
 const railKey = 'unqlock.sse.rail';
@@ -64,6 +68,25 @@ export function Debugger() {
   const metadataField = useRef<HTMLTextAreaElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
   const runButton = useRef<HTMLButtonElement>(null);
+  // The module the window runs: the builder tab's when the window opens, or one whose ID was typed in the header,
+  // under the name loaded for it. It stays as the tab opens other modules, until Open in Unqlock debugger is chosen
+  // again there; a module ID belongs to its environment, so a tab that moves to another host takes its own.
+  const [chosen, setChosen] = useState<{ moduleId: string; title: string }>();
+  // The window's two areas: Run, and Service logs, which searches Unqork's service logs. The run's own Service
+  // log view and the Service logs tab each keep the call they have selected; the tab also the tree it opened.
+  const [area, setArea] = useState<'run' | 'logs'>('run');
+  const [runCall, setRunCall] = useState<string>();
+  const [logsTree, setLogsTree] = useState<string>();
+  const [logsCall, setLogsCall] = useState<string>();
+  const followTab = useRef(true);
+  const [editingId, setEditingId] = useState(false);
+  const [draftId, setDraftId] = useState('');
+  const [idError, setIdError] = useState('');
+  const [loadingId, setLoadingId] = useState(false);
+  const idField = useRef<HTMLInputElement>(null);
+  const editIdButton = useRef<HTMLButtonElement>(null);
+  const module = chosen ?? (context ? { moduleId:context.moduleId, title:context.title } : undefined);
+  const logs = useServiceLogs(tab, context?.host, module?.moduleId);
 
   const parsed = useMemo(() => parseInput(input), [input]);
   const parsedMetadata = useMemo(() => parseInput(metadata), [metadata]);
@@ -79,6 +102,7 @@ export function Debugger() {
   // One navigation reports a new address and then a finished load, so loads can overlap; only the latest one
   // counts. Roles are fetched once per host.
   const loads = useRef(0);
+  const keptHost = useRef('');
   const roles = useRef<{ host: string; list: string[] } | undefined>(undefined);
   const load = useCallback(async () => {
     if (!Number.isInteger(tab) || tab <= 0) { setUnavailable('This window was opened without a builder tab. Open it from the Unqlock debugger button in Unqork’s dev overlay.'); return; }
@@ -88,6 +112,9 @@ export function Debugger() {
     if (id !== loads.current) return;
     if (!result.ok) { setUnavailable(result.error); return; }
     const { host } = result.context;
+    if (followTab.current || keptHost.current !== host) setChosen({ moduleId:result.context.moduleId, title:result.context.title });
+    followTab.current = false;
+    keptHost.current = host;
     // A list that failed to load is asked for again next time.
     if (host !== known) roles.current = result.context.roles ? { host, list:result.context.roles } : undefined;
     setUnavailable(undefined);
@@ -101,16 +128,20 @@ export function Debugger() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  // Follows the builder tab to the module it is on, and notices when it closes.
+  // Reads the builder tab again as it navigates, since runs are sent from the page it is on, and notices when it
+  // closes.
   useEffect(() => {
     const updated = (id: number, change: { url?: string; status?: string }) => { if (id === tab && (change.url || change.status === 'complete')) load(); };
     const removed = (id: number) => { if (id === tab) setUnavailable('The builder tab this window belongs to was closed. Open a module in the builder, then choose Open in Unqlock debugger in its dev overlay.'); };
     // Environments decides what is production and whether it may run, so its changes apply at once.
     const stored = (changes: Record<string, unknown>, area: string) => { if (area === 'local' && changes.environment) load(); };
+    // Open in Unqlock debugger, chosen again in the tab, brings the window to the module the tab is on.
+    const message = (sent: { type?: string; tab?: number } | undefined) => { if (sent?.type === 'sse.follow' && sent.tab === tab) { followTab.current = true; load(); } };
     api.tabs?.onUpdated?.addListener(updated);
     api.tabs?.onRemoved?.addListener(removed);
     api.storage?.onChanged?.addListener(stored);
-    return () => { api.tabs?.onUpdated?.removeListener(updated); api.tabs?.onRemoved?.removeListener(removed); api.storage?.onChanged?.removeListener(stored); };
+    api.runtime?.onMessage?.addListener(message);
+    return () => { api.tabs?.onUpdated?.removeListener(updated); api.tabs?.onRemoved?.removeListener(removed); api.storage?.onChanged?.removeListener(stored); api.runtime?.onMessage?.removeListener(message); };
   }, [load]);
 
   // Firefox offers no full screen of its own for popup windows, so the page asks for it.
@@ -124,7 +155,7 @@ export function Debugger() {
     (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   };
 
-  useEffect(() => { document.title = (context ? context.title + ' · ' : '') + 'Unqlock debugger'; }, [context]);
+  useEffect(() => { document.title = (module ? module.title + ' · ' : '') + 'Unqlock debugger'; }, [module?.title]);
   // The input is as tall as its text, plus a horizontal scrollbar when a long line needs one, so the fixed
   // closing lines sit right under its last line rather than at the bottom of the box.
   useLayoutEffect(() => {
@@ -142,7 +173,7 @@ export function Debugger() {
   }, []);
   // A confirmation approves only what it described: a new module, environment or save choice withdraws it.
   // A reload that finds the same module and environment leaves it be.
-  useEffect(() => { setConfirm(undefined); }, [context?.moduleId, context?.host, environment?.kind, environment?.blocked, save, submissionId]);
+  useEffect(() => { setConfirm(undefined); }, [module?.moduleId, context?.host, environment?.kind, environment?.blocked, save, submissionId]);
 
   // Rerun puts a past run's input and options back in the rail, then runs once they are in place, after the
   // effect above, so a confirmation it asks for is not withdrawn at once.
@@ -172,11 +203,72 @@ export function Debugger() {
     setRerun(count => count + 1);
   }
 
+  function openIdEditor() {
+    if (!module) return;
+    setDraftId(module.moduleId);
+    setIdError('');
+    setEditingId(true);
+  }
+  function closeIdEditor() {
+    setEditingId(false);
+    setIdError('');
+  }
+  // Saving an ID loads that module's name in the builder tab; an ID that names no module stays in the editor.
+  async function saveModuleId() {
+    const id = draftId.trim().toLowerCase();
+    if (!/^[0-9a-f]{24}$/.test(id)) { setIdError('A module ID is 24 characters, 0–9 and a–f.'); return; }
+    if (id === module?.moduleId) { closeIdEditor(); return; }
+    if (context && id === context.moduleId) { setChosen({ moduleId:context.moduleId, title:context.title }); closeIdEditor(); return; }
+    setLoadingId(true);
+    const result = await readModule(tab, id);
+    setLoadingId(false);
+    if (!result.ok) { setIdError(result.error); return; }
+    setChosen({ moduleId:result.moduleId, title:result.title });
+    closeIdEditor();
+    setNotice('');
+  }
+  // The field takes focus as it opens, and Edit takes it back as it closes.
+  const idEditorOpened = useRef(false);
+  useEffect(() => {
+    if (editingId) { idEditorOpened.current = true; idField.current?.focus(); idField.current?.select(); }
+    else if (idEditorOpened.current) { idEditorOpened.current = false; editIdButton.current?.focus({ preventScroll:true }); }
+  }, [editingId]);
+  // The field goes back to focus after a failed save, which disabled it while loading.
+  useEffect(() => { if (idError && editingId && !loadingId) idField.current?.focus(); }, [idError, loadingId]);
+
+  // Service logs: a run's tree is read when its view first shows, the tab's when it opens. The filters start on
+  // the window's module until a search is made.
+  const runLog = run ? logIdOf(run) : undefined;
+  useEffect(() => { if (view === 'logs' && runLog && !unavailable) logs.ensureTree(runLog); }, [view, runLog, unavailable]);
+  useEffect(() => { setRunCall(undefined); }, [current]);
+  useEffect(() => { if (logsTree && !unavailable) logs.ensureTree(logsTree); }, [logsTree, unavailable]);
+  useEffect(() => {
+    if (module && logs.search.status === 'idle' && !logs.search.at) logs.setFilters({ ...logs.search.filters, moduleId:module.moduleId });
+  }, [module?.moduleId]);
+  function openLogTree(id: string, call?: string) {
+    setArea('logs');
+    setLogsTree(id);
+    setLogsCall(call);
+  }
+  // Every call of one run, as a list in the Service logs tab.
+  function listRun(rootId: string) {
+    const filters: LogFilters = { ...emptyFilters(''), rootId, time:'any' };
+    setArea('logs');
+    setLogsTree(undefined);
+    setLogsCall(undefined);
+    logs.run(filters);
+  }
+  function search(filters: LogFilters) {
+    setLogsTree(undefined);
+    setLogsCall(undefined);
+    logs.run(filters);
+  }
+
   const production = environment?.kind === 'production';
   const blockReason = environment?.blocked ? 'Production actions are turned off in Environments, so this module can’t run here.' : '';
 
   async function execute(confirmed = false) {
-    if (!context || running || unavailable) return;
+    if (!context || !module || running || unavailable) return;
     if (!parsed.ok) {
       setNotice(`Fix the input first: ${parsed.message}${parsed.line ? ` (line ${parsed.line})` : ''}.`);
       setRailOpen(true);
@@ -195,7 +287,7 @@ export function Debugger() {
       setConfirm({
         action:production ? (save ? 'Run and save on production' : 'Run on production') : 'Run and save',
         text:<>
-          {production && <>This runs <b>{context.title}</b> on <b>production</b> ({context.host}). Its integrations and saves are real. </>}
+          {production && <>This runs <b>{module.title}</b> on <b>production</b> ({context.host}). Its integrations and saves are real. </>}
           {save && (target ? <>The result is saved to submission <b className="mono">{target}</b>, replacing its data.</> : <>The result is saved to a new submission.</>)}
         </>
       });
@@ -204,7 +296,7 @@ export function Debugger() {
     setConfirm(undefined);
     setNotice('');
     setRunning(true);
-    const request: SseRequest = { url:context.url, moduleId:context.moduleId, data:parsed.data, shape, ...(withMetadata && parsedMetadata.ok ? { metadata:parsedMetadata.data } : {}), submissionId:submissionId.trim() || undefined, validate, hydrate, save, mode, role:role.trim() };
+    const request: SseRequest = { url:context.url, moduleId:module.moduleId, data:parsed.data, shape, ...(withMetadata && parsedMetadata.ok ? { metadata:parsedMetadata.data } : {}), submissionId:submissionId.trim() || undefined, validate, hydrate, save, mode, role:role.trim() };
     const id = crypto.randomUUID();
     active.current = id;
     const result = await runModule(tab, request, production && confirmed, id);
@@ -213,7 +305,7 @@ export function Debugger() {
     const response: SseResponse = result.ok ? result.response : { ok:false, ms:0, headers:{}, body:null, error:result.error };
     const outcome = outcomeOf(response);
     const trace = buildTrace(response.body?.eventLog, outcome.problem);
-    const entry: Run = { id, at:new Date(), title:context.title, moduleId:context.moduleId, request, response, outcome, trace };
+    const entry: Run = { id, at:new Date(), title:module.title, moduleId:module.moduleId, request, response, outcome, trace };
     history.add(entry);
     setCurrent(entry.id);
     setSelected(trace.failure?.id);
@@ -261,17 +353,29 @@ export function Debugger() {
     setSelected(id);
   }
 
-  // Ctrl/Cmd+Enter runs, / filters, Alt+1–4 switch views, Escape backs out of a confirmation.
+  // Ctrl/Cmd+Enter runs (or searches service logs), / filters, Alt+1–5 switch views, Escape backs out of a
+  // confirmation, a selection or an open service log.
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       // A held key repeats; only a fresh press may approve a confirmation.
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); if (event.repeat) return; if (confirm) execute(true); else execute(); return; }
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (area === 'logs') search(logs.search.filters);
+        else if (confirm) execute(true); else execute();
+        return;
+      }
       if (event.key === '/' && !typing(event.target)) { event.preventDefault(); filterField.current?.focus(); return; }
-      if (event.altKey && /^[1-4]$/.test(event.key)) { event.preventDefault(); setView(views[Number(event.key) - 1][0]); return; }
+      if (event.altKey && area === 'run' && /^[1-5]$/.test(event.key)) { event.preventDefault(); setView(views[Number(event.key) - 1][0]); return; }
       if (event.key === 'Escape' && !event.defaultPrevented) {
         if (running) { event.preventDefault(); stop(); }
         else if (confirm) { event.preventDefault(); cancelConfirm(); }
         else if (railOpen) { event.preventDefault(); setRailOpen(false); }
+        else if (area === 'logs') {
+          if (logsCall) { event.preventDefault(); setLogsCall(undefined); }
+          else if (logsTree) { event.preventDefault(); setLogsTree(undefined); }
+        }
+        else if (view === 'logs' && runCall) { event.preventDefault(); setRunCall(undefined); }
         else if (selected) { event.preventDefault(); setSelected(undefined); }
       }
     };
@@ -308,15 +412,31 @@ export function Debugger() {
     <div className="app" style={{ ['--rail' as string]:rail + 'px' }} data-rail={railOpen ? 'open' : undefined}>
       <header className="runbar">
         <img className="brand" src="/icons/icon-32.png" width="22" height="22" alt="" />
+        <TabList className="tabs areas" label="Debugger areas" selected={area} onSelect={setArea} tabId={id => 'area-' + id} panelId={() => 'area-panel'}
+          tabs={[{ id:'run', label:'Run' }, { id:'logs', label:'Service logs' }]} />
         <div className="module">
-          <h1 className="module-title" title={context?.title}>{context?.title || 'Unqlock debugger'}</h1>
-          {context && <CopyId id={context.moduleId} />}
+          <h1 className="module-title" title={module?.title}>{module?.title || 'Unqlock debugger'}</h1>
+          {editingId ? (
+            <form className="module-edit" onSubmit={event => { event.preventDefault(); saveModuleId(); }}>
+              <input ref={idField} id="sse-module-id" className="mono" aria-label="Module ID" aria-invalid={Boolean(idError) || undefined} aria-describedby={idError ? 'sse-module-id-error' : undefined}
+                maxLength={40} spellCheck={false} autoComplete="off" value={draftId} disabled={loadingId}
+                onChange={event => { setDraftId(event.target.value); setIdError(''); }}
+                onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); closeIdEditor(); } }} />
+              <button type="submit" className="link" disabled={loadingId}>{loadingId ? 'Loading…' : 'Save'}</button>
+              <button type="button" className="link" disabled={loadingId} onClick={closeIdEditor}>Cancel</button>
+              {idError && <span id="sse-module-id-error" className="module-error" role="alert">{idError}</span>}
+            </form>
+          ) : module && <>
+            <CopyId id={module.moduleId} />
+            <button ref={editIdButton} type="button" id="sse-edit-module" className="link module-action" disabled={running} title="Run another module by its ID" onClick={openIdEditor}>Edit</button>
+          </>}
           {environment && <span className="env" data-kind={environment.kind}>{environment.kind === 'production' ? 'Production' : environment.label}</span>}
         </div>
         <button type="button" className="input-toggle" aria-expanded={railOpen} aria-controls="request-rail" onClick={() => setRailOpen(!railOpen)}>
-          Input{inputValid ? ` · ${parsed.fields} ${parsed.fields === 1 ? 'field' : 'fields'}` : ' · invalid'}
+          {area === 'logs' ? 'Filters' : <>Input{inputValid ? ` · ${parsed.fields} ${parsed.fields === 1 ? 'field' : 'fields'}` : ' · invalid'}</>}
         </button>
         {document.fullscreenEnabled && <button type="button" id="sse-fullscreen" className="native" aria-pressed={fullscreen} onClick={toggleFullscreen}>{fullscreen ? 'Exit full screen' : 'Full screen'}</button>}
+        {area === 'run' && <>
         <fieldset className="runas">
           <legend>Run as</legend>
           <select aria-label="Identity" value={mode} onChange={event => { identityChosen.current = true; setMode(event.target.value as IdentityMode); if (context) setRole(event.target.value === 'express' ? context.identity.expressRole : context.identity.designerRole); }}>
@@ -344,12 +464,19 @@ export function Debugger() {
             {save ? 'Run and save' : 'Run module'} <kbd>Ctrl ↵</kbd>
           </button>
         )}
+        </>}
       </header>
       <div className="progress" data-running={running ? '' : undefined} aria-hidden="true" />
 
-      <aside id="request-rail" className="rail" aria-label="Request">
+      <aside id="request-rail" className="rail" aria-label={area === 'logs' ? 'Service log filters' : 'Request'}>
         <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Resize request panel" aria-valuenow={rail} aria-valuemin={280} tabIndex={0}
           onPointerDown={resizeStart} onKeyDown={resizeKey} onDoubleClick={() => setRail(railDefault)} />
+        {area === 'logs' ? (
+          <section className="request logs-rail">
+            <ServiceLogFilters filters={logs.search.filters} setFilters={logs.setFilters} onSearch={search} busy={logs.search.status === 'loading'} moduleId={module?.moduleId}
+              onClear={() => logs.setFilters({ ...emptyFilters(''), time:logs.search.filters.time })} />
+          </section>
+        ) : <>
         <section className="request">
           <div className="rail-head">
             <h2><label htmlFor="sse-input">Input</label></h2>
@@ -407,7 +534,7 @@ export function Debugger() {
                     <span className="mono muted">{stamp(entry.at)}</span>
                     <span className="mono" data-state={entry.outcome.ok ? 'ok' : 'fail'}>{entry.response.status ?? '—'}</span>
                     <span className="mono muted">{duration(entry.response.ms)}</span>
-                    {entry.moduleId !== context?.moduleId && <span className="other">{entry.title}</span>}
+                    {entry.moduleId !== module?.moduleId && <span className="other">{entry.title}</span>}
                   </button>
                   <button type="button" className="link rerun" disabled={!context || running || Boolean(unavailable) || Boolean(blockReason)}
                     aria-label={`Run again with the input from ${stamp(entry.at)}`} title="Run again with this run’s input and options" onClick={() => runAgain(entry)}>Rerun</button>
@@ -416,15 +543,16 @@ export function Debugger() {
             </ol>
           ) : <p className="muted">{keeping ? `Your last ${keptRuns} runs appear here, kept for ${keptDays} days or until you clear them.` : 'Runs from this window appear here. They are kept only while it is open.'}</p>}
         </section>
+        </>}
       </aside>
 
-      <main className="result" aria-label="Result">
+      <main id="area-panel" className="result" role="tabpanel" aria-labelledby={'area-' + area}>
         {unavailable ? (
           <div className="state" role="alert">
             <p>{unavailable}</p>
             <button type="button" className="secondary" onClick={load}>Reconnect</button>
           </div>
-        ) : confirm ? (
+        ) : confirm && area === 'run' ? (
           <div className="confirm" role="alertdialog" aria-labelledby="confirm-text" data-production={production || undefined}>
             <p id="confirm-text">{confirm.text}</p>
             <div className="confirm-actions">
@@ -433,13 +561,25 @@ export function Debugger() {
             </div>
           </div>
         ) : null}
-        {notice && <p className="notice" role="alert">{notice}</p>}
-        {!unavailable && (run ? <RunResult run={run} view={view} setView={setView} stepsMode={stepsMode} setStepsMode={setStepsMode}
+        {notice && area === 'run' && <p className="notice" role="alert">{notice}</p>}
+        {!unavailable && area === 'logs' && (logsTree ? <>
+          <nav className="crumbs" aria-label="Service logs">
+            <button type="button" className="link" onClick={() => { setLogsTree(undefined); setLogsCall(undefined); }}>← {logs.search.logs.length ? 'Results' : 'Service logs'}</button>
+          </nav>
+          <CallTreeView state={logs.tree(logsTree)} titles={logs.titles} selected={logsCall} onSelect={setLogsCall}
+            onRetry={() => logs.loadTree(logsTree)} onMore={() => logs.moreTree(logsTree)} onList={listRun} />
+        </> : <ServiceLogResults search={logs.search} titles={logs.titles} onMore={logs.more}
+          onOpen={(log: ServiceLog) => openLogTree(log._id, log._id)} />)}
+        {!unavailable && area === 'run' && (run ? <RunResult run={run} view={view} setView={setView} stepsMode={stepsMode} setStepsMode={setStepsMode}
           filter={filter} setFilter={setFilter} values={values} setValues={setValues} hideSetup={hideSetup} setHideSetup={setHideSetup} filterField={filterField} selected={selected} setSelected={setSelected} changes={changes}
-          showKey={showKey} showEvent={showEvent} current={context?.moduleId}
-          onRerun={!context || running || unavailable || blockReason ? undefined : () => runAgain(run)} /> : context && !confirm && (
+          showKey={showKey} showEvent={showEvent} current={module?.moduleId}
+          onRerun={!context || running || unavailable || blockReason ? undefined : () => runAgain(run)}
+          onOpenLog={id => openLogTree(id)}
+          serviceLog={<CallTreeView state={runLog ? logs.tree(runLog) : undefined} titles={logs.titles} selected={runCall} onSelect={setRunCall}
+            onRetry={() => runLog && logs.loadTree(runLog)} onMore={() => runLog && logs.moreTree(runLog)} onList={listRun}
+            none={runLog ? undefined : run.response.status === undefined ? 'No response came back, so Unqork named no service log for this run.' : 'Unqork’s response named no service log for this run (no x-service-log-id header).'} />} /> : context && !confirm && (
           <div className="state">
-            <p>Run <b>{context.title}</b> on the server to see each step. {parsed.ok && !parsed.fields ? 'The input is empty, so it runs with no data.' : 'It runs with the input on the left.'}</p>
+            <p>Run <b>{module?.title}</b> on the server to see each step. {parsed.ok && !parsed.fields ? 'The input is empty, so it runs with no data.' : 'It runs with the input on the left.'}</p>
             <button type="button" className="run" disabled={running || Boolean(blockReason)} onClick={() => execute()}>{save ? 'Run and save' : 'Run module'}</button>
             {blockReason && <p className="muted">{blockReason}</p>}
           </div>

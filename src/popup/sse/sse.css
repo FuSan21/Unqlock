@@ -37,6 +37,11 @@ kbd { font:11px var(--mono); padding:0 4px; border:1px solid currentColor; borde
 .module-id:hover { color:var(--accent); }
 .copied { flex-shrink:0; font-size:11.5px; color:var(--set); }
 .copied:empty { display:none; }
+.module-action { flex-shrink:0; font-size:11.5px; }
+.module-edit { display:flex; align-items:center; gap:6px; min-width:0; flex-shrink:0; }
+.module-edit input { width:27ch; height:26px; padding:0 6px; border:1px solid var(--line); border-radius:6px; background:var(--paper); font-size:11.5px; }
+.module-edit input[aria-invalid] { border-color:var(--fail); }
+.module-error { color:var(--fail); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .env { flex-shrink:0; padding:2px 7px; border-radius:99px; background:var(--lane); color:var(--muted); font-size:10.5px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; }
 .env[data-kind="production"] { background:var(--fail-tint); color:var(--fail); }
 .native, .input-toggle { flex-shrink:0; padding:6px 8px; border:1px solid transparent; border-radius:6px; background:none; color:var(--muted); font-size:12px; }
@@ -283,3 +288,104 @@ kbd { font:11px var(--mono); padding:0 4px; border:1px solid currentColor; borde
   * { transition:none !important; }
   .progress[data-running] { animation:none; background:var(--accent); opacity:.4; }
 }
+
+/* Service logs. The window's two areas switch in the run bar. */
+.areas { flex-shrink:0; gap:0; padding:2px; border:1px solid var(--line); border-radius:7px; background:var(--lane); }
+.areas button { padding:4px 11px; border-radius:5px; font-size:12.5px; }
+.areas button[aria-selected="true"] { background:var(--surface); box-shadow:0 1px 2px #0002; }
+.areas button[aria-selected="true"]::after { display:none; }
+.crumbs { padding:10px 16px 0; }
+.crumbs .link { font-size:12.5px; }
+.calls-bar { padding-top:6px; padding-bottom:6px; }
+.calls-bar .filter { margin-left:0; }
+.calls-bar .filter input { padding-right:9px; }
+.calls-summary { padding-bottom:10px; }
+.fail-link { padding:0 2px; font-size:inherit; color:var(--fail); }
+.calls-summary .link:not(.fail-link) { padding:0 2px; font-size:inherit; }
+
+/* A call's shape: ▶ a module execute, ▷ an API module, ● an external service. */
+.call-glyph { display:inline-block; flex-shrink:0; width:11px; height:11px; background:var(--accent);
+  -webkit-mask:var(--shape) center/contain no-repeat; mask:var(--shape) center/contain no-repeat; }
+.call-glyph.small { width:9px; height:9px; }
+.call-glyph[data-kind="module"] { --shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 0l9 5-9 5z'/%3E%3C/svg%3E"); }
+.call-glyph[data-kind="api"] { --shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.8 1.4l6.9 3.6-6.9 3.6z' fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.call-glyph[data-kind="service"] { --shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='4.2'/%3E%3C/svg%3E"); background:var(--set); }
+
+/* The tree: name, code and time on the left, the shared time axis on the right. */
+.calls { --call-cols:minmax(250px, 40%) 62px 70px minmax(220px, 1fr); min-width:640px; font-size:12.5px; }
+.calls-head, .call { display:grid; grid-template-columns:var(--call-cols); align-items:center; }
+.calls-head { position:sticky; top:0; z-index:3; height:30px; border-bottom:1px solid var(--line); background:var(--surface); font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.calls-head > span:first-child { padding-left:12px; }
+.calls-head .axis { position:relative; align-self:stretch; margin:0 14px 0 10px; }
+.calls-head .axis i { position:absolute; bottom:6px; transform:translateX(-50%); font:normal 10.5px var(--mono); letter-spacing:0; text-transform:none; white-space:nowrap; }
+.calls-head .axis i:first-child { transform:none; }
+.calls-head .axis i:last-child { transform:translateX(-100%); }
+.num { text-align:right; }
+.call { min-height:30px; border-bottom:1px solid var(--line-soft); cursor:pointer; }
+.call:hover { background:var(--lane); }
+.call[aria-selected="true"] { background:var(--tint); }
+.call:focus-visible { outline-offset:-2px; }
+.call-name { position:relative; display:flex; align-items:center; gap:7px; min-width:0; padding-right:10px; }
+.guides { position:absolute; top:0; bottom:0; left:15px; background:repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 16px); pointer-events:none; }
+.caret, .caret-space { flex-shrink:0; width:12px; height:12px; }
+.caret { display:grid; place-items:center; border-radius:3px; }
+.caret::before { content:""; border-left:5px solid var(--muted); border-top:4px solid transparent; border-bottom:4px solid transparent; transition:transform .12s; }
+.caret[data-open]::before { transform:rotate(90deg); }
+.caret:hover { background:var(--line-soft); }
+.call-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.call-component { flex-shrink:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--muted); }
+.call .chip { margin-left:auto; }
+.call-code { display:inline-flex; align-items:center; gap:3px; font-size:12px; }
+.call-code[data-failed] { color:var(--fail); font-weight:600; }
+.call-code .glyph.small { width:11px; height:11px; }
+.call-ms { padding-right:12px; font-size:12px; color:var(--muted); }
+.call-ms[data-slow] { color:var(--wait); font-weight:600; }
+/* Quarter lines under every bar, so durations can be compared by eye down the tree. */
+.track { position:relative; align-self:stretch; margin:0 14px 0 10px; background:linear-gradient(to right, var(--line-soft) 1px, transparent 1px) 0 0 / 25% 100%; }
+/* The bar's outline is the whole call; the filled stretches are its own time, when no call it made was running. */
+.bar { --tone:var(--accent); position:absolute; top:50%; height:12px; min-width:2px; transform:translateY(-50%); border:1.5px solid var(--tone); border-radius:3px; background:color-mix(in srgb, var(--tone) 8%, transparent); }
+.bar i { position:absolute; top:0; bottom:0; background:var(--tone); }
+.call[data-kind="service"] .bar { --tone:var(--set); }
+.call[data-failed] .bar { --tone:var(--fail); }
+.calls-more { display:flex; align-items:center; gap:8px; padding:14px 20px; font-size:12.5px; }
+
+/* One call in the inspector. */
+.inspector header .call-glyph { width:13px; height:13px; }
+.call-answer { font-family:var(--mono); color:var(--ink); white-space:nowrap; }
+.call-answer.fail { color:var(--fail); font-weight:600; }
+.ids dd { min-width:0; }
+.id-value { display:inline-flex; align-items:center; gap:4px; max-width:100%; }
+.id-value > :first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.id-value .link.mono { padding:0; font-size:12px; }
+.id-value > .link:last-child { flex-shrink:0; white-space:nowrap; }
+.inspector .lead .link { padding:0; font-size:inherit; }
+.inspector section > .link { margin-left:-4px; }
+
+/* The Service logs tab: filters in the rail, results beside them. */
+.logs-rail { overflow:auto; }
+.log-filters { display:flex; flex-direction:column; }
+/* Only the form's own first field; a row's first label must keep the margin its neighbours have. */
+.log-filters > label.field:first-of-type { margin-top:0; }
+.body-filters { margin:12px 0 0; padding:0; border:0; min-width:0; }
+.body-filters legend { padding:0; }
+.body-row { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 22px; gap:6px; margin-bottom:6px; }
+.body-row input { min-width:0; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--ink); font-size:12px; }
+.body-row .remove { padding:0; border:0; border-radius:4px; background:none; font-size:16px; line-height:1; color:var(--muted); }
+.body-row .remove:hover:not(:disabled) { background:var(--lane); color:var(--ink); }
+.add-row { align-self:flex-start; margin-left:-4px; }
+.field-row { display:flex; align-items:center; gap:6px; margin-top:4px; }
+.field-row input { margin-top:0; }
+.field-row .link { flex-shrink:0; }
+.field-pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.log-choice { margin-top:12px; }
+.log-label { display:block; margin-bottom:4px; font-size:12px; color:var(--muted); }
+.log-choice .input-shape { margin:0; }
+.log-choice .input-shape button { padding:4px 6px; font:12px var(--ui); }
+.more-filters { align-self:flex-start; margin:12px 0 0 -4px; }
+.log-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:16px; }
+.log-actions .module-error { white-space:normal; }
+.logs-count { padding:12px 20px 8px; font-size:12px; color:var(--muted); }
+.log-list td { white-space:nowrap; }
+.log-open { display:inline-flex; align-items:center; gap:8px; max-width:340px; text-align:left; }
+.log-list tr[data-failed] .call-code { color:var(--fail); }
+.log-user { max-width:200px; overflow:hidden; text-overflow:ellipsis; }

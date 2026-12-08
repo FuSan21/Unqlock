@@ -150,7 +150,7 @@ export default defineBackground(() => {
   // A tab that loads another page no longer holds the page its badge reported, so a site it moves on to cannot
   // frame the menu as if it were that page. The badge reports again when the menu next opens there.
   api.tabs.onUpdated?.addListener((tabId, change) => { if (change.status === 'loading') api.storage.session.remove(sourceKey(tabId)).catch(() => {}); });
-  // One debugger window per builder tab: a second click focuses it. Window IDs by tab live in session storage.
+  // One debugger window per builder tab: a second click focuses it and moves it to the tab's module. Window IDs by tab live in session storage.
   const debuggerWindows = 'sse.windows';
   // It opens maximized. A browser that refuses a maximized popup gets the screen's work area the page reported.
   // The map of windows is read and written through the background's queue, so two at once lose nothing.
@@ -159,7 +159,13 @@ export default defineBackground(() => {
     const windows = await readWindows();
     const existing = windows[tabId];
     if (existing !== undefined) {
-      try { await api.windows.update(existing, { focused:true }); return; } catch {}
+      let focused = false;
+      try { await api.windows.update(existing, { focused:true }); focused = true; } catch {}
+      if (focused) {
+        // The window stays on its module as the tab moves; asking again brings it to the tab's.
+        try { await api.runtime.sendMessage({ type:'sse.follow', tab:tabId }); } catch {}
+        return;
+      }
     }
     const url = api.runtime.getURL(SseDebugger.page) + '?tab=' + tabId;
     const number = (value: unknown, minimum: number) => typeof value === 'number' && Number.isFinite(value) && value >= minimum ? Math.round(value) : undefined;

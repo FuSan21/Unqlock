@@ -1,7 +1,8 @@
 import { api } from '@/lib/api';
 import * as DevOverlay from '@/lib/dev-overlay';
 import * as Environment from '@/lib/environment';
-import { inputShapes, readSseContext, runSseExecute, stopSseExecute, type SseContext, type SseRequest, type SseResponse } from '@/lib/sse-run';
+import { readModuleTitles, readServiceLogs, type LogsResult } from '@/lib/service-logs';
+import { inputShapes, readSseContext, readSseModule, runSseExecute, stopSseExecute, type SseContext, type SseRequest, type SseResponse } from '@/lib/sse-run';
 
 // The debugger window reads and runs its builder tab itself, through the extension APIs every extension page
 // has, rather than through the background: a Manifest V3 background stops when idle (Chrome's service worker,
@@ -41,6 +42,37 @@ export async function readContext(tabId: number, knownHost?: string): Promise<Co
     const environment = Environment.detect(context.url, config);
     return { ok:true, context, environment:{ kind:environment.kind, label:environment.label, blocked:environment.kind === 'production' && config.blockProduction } };
   } catch (error) { return { ok:false, error:(error as Error).message || 'Could not read the builder tab.' }; }
+}
+
+// The title of the module a typed ID names, read in the builder tab with its session.
+export async function readModule(tabId: number, moduleId: string): Promise<{ ok: true; moduleId: string; title: string } | { ok: false; error: string }> {
+  try {
+    const problem = await builderTab(tabId);
+    if (problem) return { ok:false, error:problem };
+    const [result] = await api.scripting.executeScript({ target:{ tabId }, world:'MAIN', func:readSseModule, args:[moduleId] });
+    const module = result?.result as { moduleId: string; title: string } | { error: string } | undefined;
+    if (!module || 'error' in module) return { ok:false, error:module?.error || 'Couldn’t load that module’s name.' };
+    return { ok:true, ...module };
+  } catch (error) { return { ok:false, error:(error as Error).message || 'Couldn’t load that module’s name.' }; }
+}
+
+// Service logs on the builder tab's host, read with its session: a page of a query in api-query-params form.
+export async function serviceLogs(tabId: number, query: string): Promise<LogsResult> {
+  try {
+    const problem = await builderTab(tabId);
+    if (problem) return { ok:false, error:problem };
+    const [result] = await api.scripting.executeScript({ target:{ tabId }, world:'MAIN', func:readServiceLogs, args:[query] });
+    return (result?.result as LogsResult | undefined) ?? { ok:false, error:'The builder tab did not answer. Reload it and try again.' };
+  } catch (error) { return { ok:false, error:(error as Error).message || 'Couldn’t read service logs.' }; }
+}
+
+// The titles of modules a list of calls names; those that cannot be read are left out.
+export async function moduleTitles(tabId: number, ids: string[]): Promise<Record<string, string>> {
+  try {
+    if (!ids.length || await builderTab(tabId)) return {};
+    const [result] = await api.scripting.executeScript({ target:{ tabId }, world:'MAIN', func:readModuleTitles, args:[ids] });
+    return (result?.result as Record<string, string> | undefined) ?? {};
+  } catch { return {}; }
 }
 
 // Runs the module, applying the production rules Debug tools uses: none while Environments blocks production

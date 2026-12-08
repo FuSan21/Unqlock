@@ -26,6 +26,29 @@ const log = [
   entry(2, 'executeComponentAsyncFinish', 'callService', 'callService', 'integrator', 3511)
 ];
 
+// A run's service log: the root the run's x-service-log-id names and thirteen calls under it, three levels deep,
+// with a failing service and calls that overlap.
+const logId = '6ae7e4bcf8cab860cdbcca9a';
+const modules = { [moduleId]:'Application: Update (API)', aaaaaaaaaaaaaaaaaaaaaaaa:'Get Requirements', bbbbbbbbbbbbbbbbbbbbbbbb:'Save Application', cccccccccccccccccccccccc:'Lookup Producer' };
+const call = (id, start, end, fields) => ({ _id:id, type:'remoteExecuteApi', requestTime:at(start), responseTime:at(end), duration:end - start, created:at(end), responseCode:200, responseText:'OK',
+  method:'put', url:origin + '/fbu/uapi/modules/x/execute', userId:'tester@example.com', rootServiceLogId:logId, ...fields });
+const serviceLogs = [
+  call(logId, 0, 4210, { type:'remoteExecute', moduleId, rootServiceLogId:null, parentServiceLogId:null, requestBody:{ data:{ applicationId:'APP-1' } }, responseBody:{ data:{ resolved:{ status:'done' } } }, applicationContext:{ resolvedContext:{ branch:'main' } } }),
+  call('c1', 40, 1840, { moduleId:'aaaaaaaaaaaaaaaaaaaaaaaa', parentServiceLogId:logId, componentKey:'getRequirements' }),
+  call('c2', 90, 420, { moduleId:'cccccccccccccccccccccccc', parentServiceLogId:'c1', componentKey:'lookupProducer' }),
+  call('c3', 130, 380, { type:'service', serviceName:'producer-directory', method:'get', url:'https://directory.example.com/v1/producers?npn=1234', parentServiceLogId:'c2', componentKey:'fetchProducer' }),
+  call('c4', 460, 1790, { type:'service', serviceName:'docusign', method:'post', url:'https://api.docusign.net/v2.1/accounts/1/envelopes', responseCode:412, responseText:'Precondition Failed', parentServiceLogId:'c1', componentKey:'callService' }),
+  call('c5', 470, 900, { type:'service', serviceName:'audit-trail', method:'post', url:'https://audit.example.com/events', parentServiceLogId:'c1', componentKey:'audit' }),
+  call('c6', 1900, 2300, { moduleId:'cccccccccccccccccccccccc', parentServiceLogId:logId, componentKey:'lookupAgency' }),
+  call('c7', 1950, 2250, { type:'service', serviceName:'producer-directory', method:'get', url:'https://directory.example.com/v1/agencies/77', parentServiceLogId:'c6', componentKey:'fetchAgency' }),
+  call('c8', 2350, 4100, { moduleId:'bbbbbbbbbbbbbbbbbbbbbbbb', parentServiceLogId:logId, componentKey:'saveApplication' }),
+  call('c9', 2400, 2600, { moduleId:'cccccccccccccccccccccccc', parentServiceLogId:'c8', componentKey:'normalize' }),
+  call('c10', 2650, 3900, { type:'service', serviceName:'policy-admin', method:'put', url:'https://pas.example.com/api/applications/APP-1', parentServiceLogId:'c8', componentKey:'savePolicy' }),
+  call('c11', 2660, 2780, { type:'service', serviceName:'audit-trail', method:'post', url:'https://audit.example.com/events', parentServiceLogId:'c8', componentKey:'audit' }),
+  call('c12', 3920, 4080, { type:'service', serviceName:'notifications', method:'post', url:'https://notify.example.com/send', parentServiceLogId:'c8', componentKey:'notify' }),
+  call('c13', 4120, 4190, { type:'service', serviceName:'audit-trail', method:'post', url:'https://audit.example.com/events', parentServiceLogId:logId, componentKey:'auditDone' })
+];
+
 (async () => {
   // Turning the option on requests unqork.io access through a prompt automation cannot accept, so this copy
   // of the extension holds that access already and the request resolves without one.
@@ -50,6 +73,22 @@ const log = [
         body:JSON.stringify({ executionError:{ component:'callService', message:'Request failed with status code 500', code:500 }, eventLog:log.slice(0, -1) }) });
       return request.fulfill({ status:200, contentType:'application/json', headers:{ 'x-assume-role':'Viewer', 'x-service-log-id':'6ae7e4bcf8cab860cdbcca9a' },
         body:JSON.stringify({ data:{ resolved:{ status:'done', input:call.body.data } }, metadata:{}, validationErrors:[], invalidNavigationPanels:[], eventLog:log }) });
+    });
+
+    // Service logs, answered for the query forms the window sends, and module titles by ID.
+    const logQueries = [];
+    await context.route(/\/fbu\/uapi\/logs\/services/, request => {
+      const query = new URL(request.request().url()).search.slice(1);
+      logQueries.push(query);
+      const params = new URLSearchParams(query);
+      const list = params.get('_id') ? serviceLogs.filter(each => each._id === params.get('_id'))
+        : params.get('rootServiceLogId') ? serviceLogs.filter(each => each.rootServiceLogId === params.get('rootServiceLogId'))
+        : [...serviceLogs].reverse().slice(Number(params.get('skip')), Number(params.get('skip')) + Number(params.get('limit')));
+      return request.fulfill({ contentType:'application/json', body:JSON.stringify(list) });
+    });
+    await context.route(/\/fbu\/uapi\/modules\/[0-9a-f]{24}$/, request => {
+      const id = new URL(request.request().url()).pathname.split('/').pop();
+      return modules[id] ? request.fulfill({ contentType:'application/json', body:JSON.stringify({ id, name:id, title:modules[id] }) }) : request.fulfill({ status:404, body:'' });
     });
 
     const extension = await context.newPage();
@@ -98,6 +137,47 @@ const log = [
     // The component column stays put while lanes scroll, and the selection is visible.
     assert(await debuggerWindow.locator('.lane[data-key="save"] [data-kind="set"]').isVisible());
     if (process.env.SSE_SCREENSHOTS) await debuggerWindow.screenshot({ path:path.join(process.env.SSE_SCREENSHOTS, 'chrome-run.png') });
+
+    // Service log: the run's calls, read from the builder page by the log ID the response named.
+    await debuggerWindow.locator('#view-tab-logs').click();
+    await debuggerWindow.locator('[role="treeitem"]').nth(13).waitFor({ timeout:5000 });
+    assert.deepEqual(logQueries.slice(0, 2), ['_id=' + logId + '&limit=1', 'rootServiceLogId=' + logId + '&sort=created&skip=0&limit=1000']);
+    // Module titles follow the tree; until then a call shows its module ID.
+    await debuggerWindow.locator('[role="treeitem"]').first().locator('.call-title', { hasText:'Application: Update (API)' }).waitFor({ timeout:5000 });
+    await debuggerWindow.locator('[role="treeitem"] .call-title', { hasText:'Get Requirements' }).waitFor({ timeout:5000 });
+    assert.match(await debuggerWindow.locator('.calls-summary').textContent(), /^4\.21 s14 calls · 4 modules · 4 levels · 1 failed · most own time in /);
+    // The failing call has a filled bar for its own time; its caller's bar is mostly hollow.
+    const own = id => debuggerWindow.locator('[role="treeitem"]').filter({ has:debuggerWindow.locator('.call-component', { hasText:id }) }).locator('.bar i').count();
+    assert.equal(await own('callService'), 1);
+    if (process.env.SSE_SCREENSHOTS) await debuggerWindow.screenshot({ path:path.join(process.env.SSE_SCREENSHOTS, 'chrome-service-log.png') });
+    await debuggerWindow.locator('.calls-summary').getByRole('button', { name:'1 failed' }).click();
+    assert.equal(await debuggerWindow.locator('#call-title').textContent(), 'docusign');
+    if (process.env.SSE_SCREENSHOTS) {
+      await debuggerWindow.screenshot({ path:path.join(process.env.SSE_SCREENSHOTS, 'chrome-service-log-call.png') });
+      await debuggerWindow.emulateMedia({ colorScheme:'dark' });
+      await debuggerWindow.screenshot({ path:path.join(process.env.SSE_SCREENSHOTS, 'chrome-service-log-dark.png') });
+      await debuggerWindow.emulateMedia({ colorScheme:'light' });
+    }
+    await debuggerWindow.keyboard.press('Escape');
+
+    // Service logs: a search with the window's module, and a result opened as its run's tree.
+    await debuggerWindow.locator('#area-logs').click();
+    await debuggerWindow.locator('#logs-search').click();
+    await debuggerWindow.locator('.logs-count', { hasText:'14 logs' }).waitFor({ timeout:5000 });
+    const sent = new URLSearchParams(logQueries.at(-1));
+    assert.equal(sent.get('moduleId'), moduleId);
+    assert.equal(sent.get('sort'), '-created');
+    if (process.env.SSE_SCREENSHOTS) await debuggerWindow.screenshot({ path:path.join(process.env.SSE_SCREENSHOTS, 'chrome-service-logs.png') });
+    if (process.env.SSE_SCREENSHOTS) {
+      await debuggerWindow.getByRole('button', { name:'More filters' }).click();
+      await debuggerWindow.getByRole('button', { name:'Add request value' }).click();
+      await debuggerWindow.locator('.logs-rail').screenshot({ path:path.join(process.env.SSE_SCREENSHOTS, 'chrome-service-logs-filters.png') });
+      await debuggerWindow.getByRole('button', { name:'Fewer filters' }).click().catch(() => {});
+    }
+    await debuggerWindow.locator('.log-list button', { hasText:'policy-admin' }).click();
+    await debuggerWindow.locator('#call-title', { hasText:'policy-admin' }).waitFor({ timeout:5000 });
+    await debuggerWindow.locator('#area-run').click();
+    await debuggerWindow.locator('#view-tab-steps').click();
 
     // A failed run names the component and selects its failure.
     await debuggerWindow.locator('#run-module').click();
@@ -166,7 +246,7 @@ const log = [
     await extension.waitForFunction(() => chrome.storage.local.get('sseDebugger').then(result => result.sseDebugger === false), null, { timeout:5000 });
     await button.waitFor({ state:'detached', timeout:5000 });
     assert.deepEqual(errors, []);
-    console.log('PASS: Unqlock SSE debugger switch, its button on the dev overlay, one window per tab, runs with Unqork’s headers and body, steps and inspector, Slow, a failed run, Rerun, In values, Hide setup values, Stop, Use instead of Unqork’s debugger, and removal (Chrome extension).');
+    console.log('PASS: Unqlock SSE debugger switch, its button on the dev overlay, one window per tab, runs with Unqork’s headers and body, steps and inspector, Slow, a failed run, Rerun, In values, Hide setup values, Stop, the Service log view and Service logs search, Use instead of Unqork’s debugger, and removal (Chrome extension).');
   } finally {
     await context.close();
   }

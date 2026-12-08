@@ -1,4 +1,4 @@
-// The result of a run: its outcome line, the problem callout and the four views of what it did.
+// The result of a run: its outcome line, the problem callout and the five views of what it did.
 import type { ReactNode, RefObject } from 'react';
 import { TabList } from '../components/Tabs';
 import { duration, slowAfter, type TraceEvent } from '@/lib/sse-trace';
@@ -6,8 +6,10 @@ import { failedStep, type Run } from './runs';
 import { Steps, type StepsMode } from './Steps';
 import { Changes, Empty, Output, Raw, useCopy } from './views';
 
-export type ViewId = 'steps' | 'changes' | 'output' | 'raw';
-export const views: [ViewId, string][] = [['steps', 'Steps'], ['changes', 'Changes'], ['output', 'Output'], ['raw', 'Raw']];
+export type ViewId = 'steps' | 'changes' | 'output' | 'raw' | 'logs';
+export const views: [ViewId, string][] = [['steps', 'Steps'], ['changes', 'Changes'], ['output', 'Output'], ['raw', 'Raw'], ['logs', 'Service log']];
+// The service log Unqork wrote for a run, named in its response.
+export const logIdOf = (run: Run) => run.response.headers['x-service-log-id'] || undefined;
 
 // The full module ID, which copies on click; the confirmation appears beside it, so the ID stays in view.
 export function CopyId({ id }: { id: string }) {
@@ -41,9 +43,12 @@ interface ResultProps {
   current?: string;
   // Absent while a run cannot start.
   onRerun?: () => void;
+  // The Service log view, drawn by the window, which holds the service logs; and opening one in the Service logs tab.
+  serviceLog: ReactNode;
+  onOpenLog: (id: string) => void;
 }
 
-export function RunResult({ run, view, setView, stepsMode, setStepsMode, filter, setFilter, values, setValues, hideSetup, setHideSetup, filterField, selected, setSelected, changes, showKey, showEvent, current, onRerun }: ResultProps) {
+export function RunResult({ run, view, setView, stepsMode, setStepsMode, filter, setFilter, values, setValues, hideSetup, setHideSetup, filterField, selected, setSelected, changes, showKey, showEvent, current, onRerun, serviceLog, onOpenLog }: ResultProps) {
   const { outcome, response, trace } = run;
   // A trimmed run's views give way to a note, so it has no step to show.
   const failure = run.summary ? undefined : trace.failure;
@@ -52,7 +57,7 @@ export function RunResult({ run, view, setView, stepsMode, setStepsMode, filter,
   return (
     <>
       <OutcomeLine run={run} onShow={showEvent} />
-      {run.moduleId !== current && <p className="notice">This run was for <b>{run.title}</b>, not the module the builder tab is on now.</p>}
+      {run.moduleId !== current && <p className="notice">This run was for <b>{run.title}</b>, not the module this window runs now.</p>}
       {(outcome.problem || outcome.validation.length > 0) && (
         <div className="callout" role="alert">
           <div>
@@ -77,7 +82,10 @@ export function RunResult({ run, view, setView, stepsMode, setStepsMode, filter,
       {run.trimmed ? (
         <div className="state trimmed">
           <p><b>Steps, changes, output and the raw response weren’t saved for this run.</b> They were too large for the browser’s storage, so only its input, options and result were kept. Rerun it to see them again.</p>
-          <button type="button" className="run" disabled={!onRerun} onClick={onRerun}>Rerun</button>
+          <div className="confirm-actions">
+            <button type="button" className="run" disabled={!onRerun} onClick={onRerun}>Rerun</button>
+            {logIdOf(run) && <button type="button" className="secondary" onClick={() => onOpenLog(logIdOf(run)!)}>Open its service log</button>}
+          </div>
         </div>
       ) : <>
       <div className="viewbar">
@@ -94,14 +102,14 @@ export function RunResult({ run, view, setView, stepsMode, setStepsMode, filter,
             Hide setup values <span className="count">{setupLanes}</span>
           </button>
         )}
-        {view !== 'raw' && (
+        {view !== 'raw' && view !== 'logs' && (
           <div className="filter">
             <input ref={filterField} type="search" placeholder={values ? 'Filter keys and values' : 'Filter keys'}
               aria-label={values ? 'Filter component keys and values' : 'Filter component keys'} value={filter} spellCheck={false} onChange={event => setFilter(event.target.value)} />
             <kbd aria-hidden="true">/</kbd>
           </div>
         )}
-        {view !== 'raw' && (
+        {view !== 'raw' && view !== 'logs' && (
           <button type="button" className="switch" aria-pressed={values} title="Also match the values components set" onClick={() => setValues(!values)}>In values</button>
         )}
       </div>
@@ -110,9 +118,10 @@ export function RunResult({ run, view, setView, stepsMode, setStepsMode, filter,
         {view === 'changes' && <div className="view"><Changes run={run} filter={filter} values={values} onShow={showEvent} /></div>}
         {view === 'output' && <div className="view"><Output run={run} filter={filter} values={values} onShow={showKey} /></div>}
         {view === 'raw' && <div className="view"><Raw run={run} /></div>}
+        {view === 'logs' && serviceLog}
       </div>
       {view === 'steps' && stepsMode === 'lanes' && trace.events.length > 0 && <Legend />}
-      {response.status === undefined && !trace.events.length && <Empty>No response came back, so there is nothing to show.</Empty>}
+      {view !== 'logs' && response.status === undefined && !trace.events.length && <Empty>No response came back, so there is nothing to show.</Empty>}
       </>}
     </>
   );

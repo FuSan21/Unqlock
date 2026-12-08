@@ -15,6 +15,7 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     let debuggerOn;
     // The debugger windows opened and focused.
     const focused = [];
+    const broadcasts = [];
     const closedWindows = new Set();
     let windowCount = 50;
     let refuseMaximized = false;
@@ -49,6 +50,7 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
         ...(apiName === 'browser' ? { getBrowserInfo:async () => ({ name:'Firefox' }) } : {}),
         getURL:file => 'extension://test/' + file.replace(/^\//, ''),
         onMessage:{ addListener:fn => { messageListener = fn; } },
+        sendMessage:async message => { broadcasts.push(message); },
         onStartup:event('startup'), onInstalled:event('installed')
       },
       permissions:{ contains:async ({ origins }) => origins.every(origin => granted.has(origin)), remove:async ({ origins }) => { origins.forEach(origin => granted.delete(origin)); return true; }, onAdded:event('added'), onRemoved:event('removed') },
@@ -330,6 +332,8 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     assert.equal((await send({ type:'sse.open' }, builder)).ok, true);
     assert.equal(popupWindows.length, windowsBefore + 1, 'A second click focuses the open window');
     assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [windowCount, { focused:true }]);
+    // and brings it to the module the tab is on.
+    assert.deepEqual(JSON.parse(JSON.stringify(broadcasts.at(-1))), { type:'sse.follow', tab:9 });
     const closeDebugger = async () => {
       closedWindows.add(windowCount);
       events['removed-window'](windowCount);

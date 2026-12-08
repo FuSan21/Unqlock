@@ -103,6 +103,31 @@ export async function readSseContext(knownHost?: string): Promise<SseContext | {
   };
 }
 
+// Injected like readSseContext, so also self-contained: the title of another module on the builder's host, for a
+// module ID typed in the window. The builder's session reaches the public API's GET /modules/{id} (which answers
+// { id, name, title }) under /fbu/uapi, as it does execute; /api/1.0 is tried when that path does not answer.
+export async function readSseModule(moduleId: string): Promise<{ moduleId: string; title: string } | { error: string }> {
+  if (!/^[0-9a-f]{24}$/i.test(moduleId)) return { error:'A module ID is 24 characters, 0–9 and a–f.' };
+  let status = 0;
+  for (const base of ['/fbu/uapi', '/api/1.0']) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(location.origin + base + '/modules/' + moduleId, { credentials:'include', headers:{ 'x-xsrf':'' }, signal:controller.signal });
+      status = response.status;
+      if (!response.ok) continue;
+      const body = await response.json().catch(() => undefined);
+      const module = body && typeof body === 'object' && body.data && typeof body.data === 'object' && !Array.isArray(body.data) && !('title' in body) ? body.data : body;
+      const title = [module?.title, module?.name].find((value): value is string => typeof value === 'string' && value.trim() !== '');
+      if (title) return { moduleId, title:title.trim() };
+    } catch {} finally { clearTimeout(timer); }
+  }
+  return { error:status === 404 ? 'No module with that ID on this environment.'
+    : status === 401 || status === 440 ? 'Your Unqork session ended. Sign in again in the builder tab, then save the ID again.'
+    : status === 403 ? 'Unqork refused to show that module to your account.'
+    : 'Couldn’t load that module’s name.' };
+}
+
 // Injected like readSseContext, so also self-contained. `runId` names the run so stopSseExecute can abort it.
 export async function runSseExecute(request: SseRequest, runId = ''): Promise<SseResponse> {
   const started = performance.now();
