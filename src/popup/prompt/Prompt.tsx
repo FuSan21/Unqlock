@@ -9,6 +9,7 @@ import { ImportFile } from './ImportFile';
 export function Prompt() {
   const kind = params().get('kind');
   const tab = params().get('tab') ?? undefined;
+  const then = params().get('then');
   const [busy, setBusy] = useState(false);
   const access = Access.isAccessKind(kind);
 
@@ -31,7 +32,7 @@ export function Prompt() {
         </div>
       </header>
       <main className="prompt-body">
-        {access && <AccessRequest kind={kind} tab={tab} onBusy={setBusy} />}
+        {access && <AccessRequest kind={kind} tab={tab} then={(Access.afterGrants as readonly (string | null)[]).includes(then) ? then as Access.AfterGrant : undefined} onBusy={setBusy} />}
         {kind === 'import' && <ImportFile onBusy={setBusy} />}
         {!access && kind !== 'import' && <p role="alert">This window was opened without a request. Close it and try again from Unqlock.</p>}
       </main>

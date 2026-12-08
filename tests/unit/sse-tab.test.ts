@@ -73,7 +73,7 @@ test.each(apiNames)('refuses a tab that has left Unqork, closed, or lost its acc
     [{ url:undefined }, /no longer on Unqork/],
     [{ url:'http://acme-staging.unqork.io/ide/' }, /no longer on Unqork/],
     [{ closed:true }, /was closed/],
-    [{ granted:false }, /no longer has access/]
+    [{ granted:false }, /holding back Unqlock’s access to Unqork sites/]
   ] as [State, RegExp][]) {
     vi.resetModules();
     const { tab, injected } = await load(apiName, state);

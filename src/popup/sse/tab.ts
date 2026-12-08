@@ -24,7 +24,7 @@ async function settings() {
 async function builderTab(tabId: number): Promise<string | undefined> {
   const tab = await api.tabs.get(tabId).catch(() => undefined);
   if (!tab) return closed;
-  if (!await api.permissions.contains({ origins:DevOverlay.matches })) return 'Unqlock no longer has access to unqork.io sites. Turn on Unqlock SSE debugger under Debug tools again.';
+  if (!await api.permissions.contains({ origins:DevOverlay.matches })) return 'Your browser is holding back Unqlock’s access to Unqork sites. Allow it under Site access in Unqlock, or in the browser’s extension settings.';
   let host = '';
   try { const address = new URL(tab.url || ''); if (address.protocol === 'https:') host = address.hostname; } catch {}
   if (!host.endsWith('.unqork.io')) return 'The builder tab is no longer on Unqork. Open a module in the builder there.';

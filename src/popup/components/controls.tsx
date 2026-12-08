@@ -15,17 +15,19 @@ interface ToggleProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onCha
   reason?: string;
   // A short explanation, shown after hovering the row or focusing the switch for a second.
   help?: string;
+  // What clicking the unavailable switch does, such as asking for the access it needs.
+  activate?: () => void;
 }
 
 // A labelled checkbox row, or a switch tile.
-export function Toggle({ label, checked, onChange, tile, reason = '', help, disabled, ...input }: ToggleProps) {
+export function Toggle({ label, checked, onChange, tile, reason = '', help, activate, disabled, ...input }: ToggleProps) {
   const name = typeof label === 'string' ? label : String(input['aria-label'] ?? '');
   // A disabled toggle explains why instead.
   const explain = useHelp(reason ? undefined : help);
   return (
     <label className={tile ? 'switch-tile' : undefined} {...explain.hover}>
       <span>{label}</span>
-      <Unavailable reason={reason} label={name}>
+      <Unavailable reason={reason} label={name} onActivate={activate}>
         <input type="checkbox" role={tile ? 'switch' : undefined} checked={checked} disabled={Boolean(reason) || disabled} onChange={event => onChange(event.target.checked)} {...input}
           // The explanation sits inside the label, which would otherwise add it to the switch's name.
           {...(explain.id && name && !input['aria-label'] ? { 'aria-label':name } : {})}

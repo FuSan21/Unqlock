@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { api } from '@/lib/api';
 import { send } from '@/lib/messages';
+import { AccessProvider } from './access';
 import { DebugProvider } from './debug';
 import { EnvironmentProvider } from './environment';
 import { PagesProvider, usePages } from './pages';
@@ -13,6 +14,7 @@ import { DebugTools } from './views/DebugTools';
 import { Environments } from './views/Environments';
 import { FloatingLauncher } from './views/FloatingLauncher';
 import { Home } from './views/Home';
+import { SiteAccess } from './views/SiteAccess';
 import { ImportExport } from './views/ImportExport';
 import { WhatsNew } from './views/WhatsNew';
 import { WhatsNewProvider } from './whats-new';
@@ -72,6 +74,7 @@ export function App() {
           {state.status === 'ready' && (
             <SettingsProvider>
               <EnvironmentProvider>
+                <AccessProvider>
                 <DebugProvider>
                   <WhatsNewProvider>
                     <Home />
@@ -82,10 +85,12 @@ export function App() {
                     <Environments />
                     <FloatingLauncher />
                     <ImportExport />
+                    <SiteAccess />
                     <WhatsNew />
                     <Startup main={main} />
                   </WhatsNewProvider>
                 </DebugProvider>
+                </AccessProvider>
               </EnvironmentProvider>
             </SettingsProvider>
           )}

@@ -17,7 +17,7 @@ watchdog.unref();
   const manifestPath = path.join(extension, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   // Fixture supplies the grant; the real browser permission prompt is user-controlled.
-  manifest.host_permissions = ['*://badge-fixture.test/*'];
+  manifest.host_permissions = [...manifest.host_permissions, '*://badge-fixture.test/*'];
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
   const options = {
     ...(process.env.CHROME_PATH ? { executablePath:process.env.CHROME_PATH } : { channel:'chromium' }),
@@ -230,7 +230,7 @@ watchdog.unref();
       const { environment } = await chrome.storage.local.get('environment');
       return environment.groups.some(group => group.autoKey === 'observed:express' && group.domains.length === 2);
     });
-    // Statically matched unqork.io pages hold no host permission, so tab URLs stay unreadable.
+    // The floating menu learns its page from the badge, not the tab's URL.
     await observed.bringToFront();
     await observed.getByRole('button', {name:'Open Unqlock menu'}).click();
     const observedMenu = await (await observed.locator('#unqlock-environment iframe').elementHandle()).contentFrame();
@@ -239,13 +239,24 @@ watchdog.unref();
     await observedMenu.locator('#open-environment').click();
     await observedMenu.waitForFunction(() => document.getElementById('environment-current').textContent.includes('observed-uatx.unqork.io'));
     await observedMenu.locator('#environment-page .page-back').click();
-    // Without site access, logging from home hands over to Debug tools and its access request.
+    // Unqork sites are held from install, so the menu logs from home at once.
+    assert.equal(await observedMenu.locator('#access-notice').count(), 0);
     await observedMenu.getByRole('button', {name:'Log page data', exact:true}).click();
-    await observedMenu.waitForFunction(() => !document.getElementById('quick-page').hidden);
-    await observedMenu.waitForFunction(() => !document.getElementById('quick-access').hidden);
-    assert.equal(await observedMenu.locator('#quick-access').getAttribute('title'), 'https://observed-uatx.unqork.io/*');
-    assert.equal(await observedMenu.evaluate(() => document.getElementById('quick-controls').disabled), true);
-    assert.match(await observedMenu.locator('#quick-status').innerText(), /one-time access/);
+    await observedMenu.waitForFunction(() => document.getElementById('home-log-status').textContent !== '' && document.getElementById('home-log-status').textContent !== 'Checking active tab…');
+    assert.equal(await observedMenu.evaluate(() => document.getElementById('quick-page').hidden), true);
+    // Withheld in Chrome's settings, the open menu says so at once and Log page data asks instead; allowed again,
+    // both recover without reopening.
+    mark('site access withheld');
+    const settings = await context.newPage();
+    await settings.goto('chrome://extensions');
+    const hostAccess = value => settings.evaluate(([id, hostAccess]) => new Promise(resolve => chrome.developerPrivate.updateExtensionConfiguration({ extensionId:id, hostAccess }, resolve)), [extensionId, value]);
+    await hostAccess('ON_CLICK');
+    await observedMenu.waitForFunction(() => document.getElementById('access-summary')?.textContent === 'Unqlock needs access to Unqork sites to work on this page.');
+    await observedMenu.waitForFunction(() => document.getElementById('home-log').closest('.has-reason') !== null);
+    assert.equal(await observedMenu.locator('#home-log').evaluate(button => button.closest('.has-reason').querySelector('[role="tooltip"]').textContent), 'Needs access to Unqork sites. Click to allow.');
+    await hostAccess('ON_ALL_SITES');
+    await observedMenu.waitForFunction(() => !document.getElementById('access-notice') && !document.getElementById('home-log').closest('.has-reason'));
+    await settings.close();
     mark('browser restart');
     await context.close();
     await launch();

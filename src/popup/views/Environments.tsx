@@ -3,7 +3,7 @@ import { api } from '@/lib/api';
 import * as Environment from '@/lib/environment';
 import { Select, TextField, Toggle } from '../components/controls';
 import { AccessButton, ActionRow, Button, Note, Page, Status } from '../components/layout';
-import { requestAccess, useAccessChanged } from '../access';
+import { useAccess, useAccessChanged } from '../access';
 import { useEnvironment, type EnvironmentResult } from '../environment';
 import { usePageOpen } from '../pages';
 
@@ -27,7 +27,7 @@ export function Environments() {
   const [status, setStatus] = useState('');
   const [preferences, setPreferences] = useState<Preferences>({ blockProduction:false, autoDiscover:true });
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [accessPending, setAccessPending] = useState(false);
+  const access = useAccess();
   const [focus, setFocus] = useState<string | null>(null);
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   const revision = useRef(0);
@@ -172,18 +172,15 @@ export function Environments() {
         </fieldset>
       </form>
       <Status id="environment-status">{status}</Status>
-      <AccessButton id="environment-access" missing={missingOrigins.length > 0} pending={accessPending} title={missingOrigins.join('\n')} onClick={async () => {
-        // Call directly from the gesture, before awaits (required by Firefox).
-        const requested = [...missingOrigins];
-        setAccessPending(true);
+      <AccessButton id="environment-access" missing={missingOrigins.length > 0} pending={access.pending} title={missingOrigins.join('\n')} onClick={async () => {
+        // Asked before any await, inside the click, as the browser's prompt needs.
+        const outcome = await access.request('domains', undefined, missingOrigins);
         try {
-          const access = await requestAccess('badges', requested);
           const result = await environment.message({ type:'environment.sync' });
-          if (access === 'window') { setStatus('Allow access in the Unqlock window to enable automatic badges.'); return; }
-          setStatus(access === 'granted' ? 'Automatic badges enabled. Site access and mappings persist after reloads and browser restarts.' : 'Mappings saved. Site access was not granted; automatic custom-domain badges remain off.');
-          if (access === 'granted') await injectCurrentBadge(result.config);
+          if (outcome === 'window') { setStatus('Allow access in the Unqlock window to enable automatic badges.'); return; }
+          setStatus(outcome === 'granted' ? 'Automatic badges enabled. Site access and mappings persist after reloads and browser restarts.' : 'Mappings saved. Site access was not granted; automatic custom-domain badges remain off.');
+          if (outcome === 'granted') await injectCurrentBadge(result.config);
         } catch (error) { setStatus('Could not enable automatic badges: ' + (error as Error).message); }
-        finally { setAccessPending(false); }
       }}>Enable automatic badges on saved custom domains</AccessButton>
       <Note>Custom domains need a one-time site-access grant.</Note>
     </Page>

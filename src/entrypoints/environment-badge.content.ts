@@ -201,12 +201,8 @@ export default defineContentScript({
     });
     // The menu frame's origin, the only one its messages are sent to and accepted from.
     const menuOrigin = new URL(api.runtime.getURL('/popup.html')).origin;
+    // The menu hears of access changes from the background itself, as every extension page does.
     api.runtime.onMessage.addListener((message, _sender, respond) => {
-      if (message?.type === 'access.changed') {
-        frame?.contentWindow?.postMessage({ type:'unqlock.accessChanged', kind:message.kind }, menuOrigin);
-        respond({ ok:true });
-        return;
-      }
       if (message?.type !== 'floating.source') return;
       respond({ ok:true, url:location.href });
     });

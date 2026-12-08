@@ -1,11 +1,10 @@
 const assert = require('node:assert/strict');
-const { extensionId: readExtensionId, extensionWith, launchChrome } = require('./browser.cjs');
+const { extensionId: readExtensionId, launchChrome } = require('./browser.cjs');
 // The prompt window against the real background, in the installed Chrome extension. The browser's own
-// permission prompt cannot be accepted from automation, so this copy of the extension already holds
-// unqork.io access and the request resolves without one.
+// permission prompt cannot be accepted from automation; the shipped manifest holds Unqork sites, so a request
+// for them resolves without one.
 (async () => {
-  const extensionPath = extensionWith('prompt', ['https://*.unqork.io/*']);
-  const context = await launchChrome('prompt', { extension:extensionPath });
+  const context = await launchChrome('prompt');
   try {
     const errors = [];
     const extension = await context.newPage();
@@ -19,11 +18,12 @@ const { extensionId: readExtensionId, extensionWith, launchChrome } = require('.
       return page;
     };
 
-    // Detach dev overlay: the background describes the request, and finishes it by turning the option on.
-    let page = await open('kind=devOverlay');
+    // Unqork sites for Detach dev overlay: the background describes the request, and finishes it by turning the
+    // option the address names on.
+    let page = await open('kind=unqork&then=detach');
     await page.locator('#prompt-allow').waitFor();
-    assert.equal(await page.locator('#prompt-title').textContent(), 'Allow Detach dev overlay on Unqork?');
-    assert.equal(await page.locator('.prompt-sites').textContent(), '*.unqork.io');
+    assert.equal(await page.locator('#prompt-title').textContent(), 'Allow Unqlock on Unqork sites?');
+    assert.equal(await page.locator('.prompt-sites').textContent(), 'Unqork sites');
     assert.equal(await stored('devOverlayDetach'), undefined);
     await page.locator('#prompt-allow').click();
     await page.locator('#prompt-close').waitFor();
@@ -33,8 +33,8 @@ const { extensionId: readExtensionId, extensionWith, launchChrome } = require('.
     // Done closes the window.
     await Promise.all([page.waitForEvent('close'), page.locator('#prompt-close').click()]);
 
-    // A request for a page Debug tools cannot use explains itself instead of asking.
-    page = await open('kind=debug&tab=999999');
+    // A request for a page Unqlock cannot serve explains itself instead of asking.
+    page = await open('kind=page&tab=999999');
     await page.locator('#prompt-close').waitFor();
     assert.equal(await page.locator('#prompt-title').textContent(), 'Access was not changed');
     await page.close();
@@ -58,7 +58,7 @@ const { extensionId: readExtensionId, extensionWith, launchChrome } = require('.
     await Promise.all([page.waitForEvent('close'), page.keyboard.press('Escape').catch(() => {})]);
 
     assert.deepEqual(errors, []);
-    console.log('PASS: prompt window site access for Detach dev overlay, an unusable Debug tools request, and file import with section choice, against the installed Chrome extension.');
+    console.log('PASS: prompt window site access for Unqork sites finishing Detach dev overlay, an unusable page request, and file import with section choice, against the installed Chrome extension.');
   } finally {
     await context.close();
   }

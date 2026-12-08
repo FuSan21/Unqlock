@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
+import { originLabel } from '@/lib/access';
 import * as Environment from '@/lib/environment';
+import { useAccess } from '../access';
 import { AppearanceToggle } from '../components/AppearanceToggle';
-import { FeatureEntry, MenuHeading, Status } from '../components/layout';
+import { Button, FeatureEntry, MenuHeading, Status } from '../components/layout';
 import { useDebug } from '../debug';
 import { useEnvironment } from '../environment';
 import { usePages } from '../pages';
@@ -40,6 +42,21 @@ function EnvironmentStrip() {
   );
 }
 
+// Says when the page the popup acts on has no site access, which the browser can withhold even for Unqork sites,
+// and asks for it. It goes by itself once access is allowed, here or in the browser's settings.
+function AccessNotice() {
+  const access = useAccess();
+  if (!access.pageMissing) return null;
+  const site = originLabel(access.state.page!.origin);
+  return (
+    <section id="access-notice" className="update-notice access-notice" aria-label="Site access">
+      <p id="access-summary">Unqlock needs access to <strong>{site}</strong> to work on this page.</p>
+      <button id="access-allow" className="link-button" type="button" disabled={access.pending} aria-describedby="access-summary" onClick={() => { access.request('page'); }}>Allow access<span aria-hidden="true"> ›</span></button>
+      {access.message && <p className="access-notice-status" role="status">{access.message}</p>}
+    </section>
+  );
+}
+
 // Names the update until its notes are read or the notice is dismissed.
 function UpdateNotice() {
   const { open } = usePages();
@@ -60,8 +77,10 @@ export function Home() {
   const { current } = usePages();
   const { busy } = useSettings();
   const debug = useDebug();
+  const access = useAccess();
   return (
     <div id="home" hidden={current !== null}>
+      <AccessNotice />
       <UpdateNotice />
       <EnvironmentStrip />
       <fieldset id="home-switches" className="appearance-fields quick-switches" disabled={busy}>
@@ -70,7 +89,7 @@ export function Home() {
         <AppearanceToggle setting="compact" label="Compact components" tile onHome />
       </fieldset>
       <div className="home-action">
-        <button id="home-log" className="primary" type="button" disabled={debug.busy} onClick={event => debug.logFromHome(event.currentTarget)}>Log page data</button>
+        <Button id="home-log" variant="primary" disabled={debug.busy} reason={debug.accessReason} activate={() => { access.request('page'); }} onClick={event => debug.logFromHome(event.currentTarget)}>Log page data</Button>
         <Status id="home-log-status" className="debug-feedback" state={debug.feedback.home.state}>{debug.feedback.home.text}</Status>
       </div>
       <nav id="feature-menu" aria-label="Features">
@@ -83,6 +102,7 @@ export function Home() {
         <MenuHeading>Setup</MenuHeading>
         <FeatureEntry id="open-environment" page="environment-page" icon="◎" description="Groups and production guard" />
         <FeatureEntry id="open-launcher" page="launcher-page" icon={icon(<><rect x="3" y="3" width="18" height="18" rx="2" /><rect x="12" y="13" width="6" height="5" rx="1" /></>, false)} description="Show, corner and environment label" />
+        <FeatureEntry id="open-access" page="access-page" icon={icon(<><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" /><path d="m9 12 2 2 4-4" /></>)} description="Where Unqlock can work" />
         <FeatureEntry id="open-transfer" page="transfer-page" icon={icon(<path d="M7 4v13M3 13l4 4 4-4M17 20V7M13 11l4-4 4 4" />)} description="Back up or share settings as JSON" />
       </nav>
     </div>

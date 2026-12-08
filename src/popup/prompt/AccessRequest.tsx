@@ -1,30 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { send } from '@/lib/messages';
-import { originLabel, type AccessKind } from '@/lib/access';
+import { originLabel, type AccessKind, type AfterGrant } from '@/lib/access';
 
 interface Copy { title: (host?: string) => string; lead: string; uses: string[]; done: string }
 
 const copy: Record<AccessKind, Copy> = {
-  debug: {
-    title:host => 'Allow Debug tools on ' + (host || 'this site') + '?',
-    lead:'Debug tools opened from the floating launcher have no toolbar click to borrow access from, so they need this site’s permission once.',
+  unqork: {
+    title:() => 'Allow Unqlock on Unqork sites?',
+    lead:'Unqlock asks for this when you install it, and your browser is holding it back now. It covers Unqork’s own sites only.',
+    uses:['Style components and arrange the builder', 'Show the environment badge and floating launcher', 'Run Debug tools, Detach dev overlay and the SSE debugger when you use them'],
+    done:'Unqlock works on Unqork sites again.'
+  },
+  page: {
+    title:host => 'Allow Unqlock on ' + (host || 'this site') + '?',
+    lead:'Unqlock needs this site’s permission to work from the floating launcher here.',
     uses:['Log submission and cache data to the page’s DevTools Console', 'Edit in-memory properties and run components, after you confirm each one'],
-    done:'Debug tools are ready in the Unqlock menu on that page.'
+    done:'Unqlock is ready in the menu on that page.'
   },
-  devOverlay: {
-    title:() => 'Allow Detach dev overlay on Unqork?',
-    lead:'It adds a button to Unqork’s dev overlay, so it needs access to Unqork sites.',
-    uses:['Add the Detach button to the dev overlay', 'Keep the detached window from overwriting your tabs'],
-    done:'Detach dev overlay is on.'
-  },
-  sseDebugger: {
-    title:() => 'Allow the Unqlock SSE debugger on Unqork?',
-    lead:'It adds a button to Unqork’s dev overlay and runs modules for you, so it needs access to Unqork sites.',
-    uses:['Add the debugger button to the dev overlay', 'Run a module when you choose Run module'],
-    done:'The Unqlock SSE debugger is on.'
-  },
-  badges: {
+  domains: {
     title:() => 'Allow automatic badges on your domains?',
     lead:'Your saved custom domains need site access before Unqlock can show its environment badge on them.',
     uses:['Show the environment badge and floating launcher on these domains'],
@@ -46,7 +40,7 @@ function ClosingIn({ seconds }: { seconds: number }) {
   return <p id="prompt-closing" className="prompt-fine" aria-hidden="true">Closing in {left}…</p>;
 }
 
-export function AccessRequest({ kind, tab, onBusy }: { kind: AccessKind; tab?: string; onBusy: (busy: boolean) => void }) {
+export function AccessRequest({ kind, tab, then, onBusy }: { kind: AccessKind; tab?: string; then?: AfterGrant; onBusy: (busy: boolean) => void }) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [origins, setOrigins] = useState<string[]>([]);
   const [host, setHost] = useState<string | undefined>();
@@ -54,10 +48,10 @@ export function AccessRequest({ kind, tab, onBusy }: { kind: AccessKind; tab?: s
   const focus = useRef<HTMLButtonElement>(null);
   const text = copy[kind];
 
-  // Tells the background, which finishes the request: it turns the option on, registers badges or
-  // tells the page's floating menu.
+  // Tells the background, which finishes the request, such as turning on the option it was asked for; every
+  // open Unqlock page hears of the new access from the background itself.
   async function finish() {
-    await send({ type:'prompt.granted', kind, tab }, 'Could not finish the request.');
+    await send({ type:'prompt.granted', kind, tab, ...(then ? { then } : {}) }, 'Could not finish the request.');
     setPhase('granted');
   }
 

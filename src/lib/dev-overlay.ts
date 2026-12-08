@@ -1,3 +1,4 @@
+import { unqork } from './access';
 import { flag } from './normalize';
 
 // Detach for Unqork's dev overlay, an opt-in Debug tools option. Its two scripts are not in the manifest:
@@ -5,7 +6,8 @@ import { flag } from './normalize';
 // adds the Unqlock SSE debugger's button (src/lib/sse-debugger.ts), so it is registered while either is on.
 export const key = 'devOverlayDetach';
 export const enabled = flag;
-export const matches = ['https://*.unqork.io/*'];
+// Unqork sites, the grant the manifest holds for every feature on an Unqork page.
+export const matches = [unqork];
 export const scripts = [
   { id:'unqlock-dev-overlay', matches, js:['content-scripts/dev-overlay.js'], css:['content-scripts/dev-overlay.css'], runAt:'document_idle' as const, persistAcrossSessions:true },
   // Before Unqork's stores load, so the detached copy never saves over the builder tab's tabs and drawer.

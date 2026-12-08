@@ -18,6 +18,9 @@ export default defineConfig({
     description: 'Style and compact Unqork components, control builder panels, identify environments, and debug application data.',
     icons: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' },
     permissions: ['storage', 'activeTab', 'scripting'],
+    // Unqork's own sites, which the content scripts already cover, so declaring them adds no install warning; every
+    // feature on an Unqork page shares this one grant. Custom domains are asked for one by one.
+    host_permissions: ['https://*.unqork.io/*'],
     optional_host_permissions: ['*://*/*'],
     web_accessible_resources: [{ resources: ['icons/icon-32.png', 'popup.html'], matches: ['http://*/*', 'https://*/*'] }],
     action: { default_icon: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png' }, default_title: 'Unqlock' },

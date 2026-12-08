@@ -6,8 +6,9 @@ import * as SseDebugger from '@/lib/sse-debugger';
 import { clearRuns } from '@/lib/sse-history';
 import { Segmented, Select, TextArea, TextField, Toggle } from '../components/controls';
 import { Tabs } from '../components/Tabs';
-import { AccessButton, ActionRow, Button, Confirmation, Note, Page, SettingsHeading, Status } from '../components/layout';
-import { promptWindow, requestAccess } from '../access';
+import { needs, unqork } from '@/lib/access';
+import { ActionRow, Button, Confirmation, Note, Page, SettingsHeading, Status } from '../components/layout';
+import { useAccess } from '../access';
 import { useDebug, type FeedbackId, type ValueType } from '../debug';
 import { usePageLeave, usePageOpen } from '../pages';
 import { useStorageChange } from '../storage';
@@ -22,25 +23,27 @@ function Feedback({ id }: { id: FeedbackId }) {
 // A button that runs one quick action on the page.
 function ActionButton({ action, feedback, primary, children }: { action: 'log' | 'set' | 'remove' | 'trigger'; feedback: FeedbackId; primary?: boolean; children: string }) {
   const debug = useDebug();
-  const reason = action === 'log' ? '' : debug.productionReason;
+  const access = useAccess();
+  // Access comes first: without it, nothing here can run, and the button asks for it.
+  const reason = debug.accessReason || (action === 'log' ? '' : debug.productionReason);
   return (
     <Button className={primary ? 'debug-primary' : undefined} data-quick-action={action} reason={reason}
+      activate={debug.accessReason ? () => { access.request('page'); } : undefined}
       onClick={event => debug.run(action, event.currentTarget, feedback)}>{children}</Button>
   );
 }
 
 // The two options for Unqork's own dev overlay, the drawer holding the SSE Debugger: Detach dev overlay and
-// the Unqlock SSE debugger. Browser preferences rather than page actions: turning either on asks for access
-// to Unqork's builder hosts, which they share, and the background registers the scripts only while one is on
-// and that access is granted.
+// the Unqlock SSE debugger. Browser preferences rather than page actions. Both run on Unqork sites, which the
+// manifest holds; the background registers their scripts only while one is on and the browser grants that access.
 const overlayOptions = {
   detach:{
-    key:DevOverlay.key, kind:'devOverlay', name:'dev-overlay-detach', id:'dev-overlay', label:'Detach dev overlay',
+    key:DevOverlay.key, name:'dev-overlay-detach', id:'dev-overlay', label:'Detach dev overlay',
     help:'Opens Unqork’s debugger in its own window.',
     on:'On. The Detach button is in the dev overlay.'
   },
   debugger:{
-    key:SseDebugger.key, kind:'sseDebugger', name:'sse-debugger', id:'sse-debugger', label:'Unqlock SSE debugger',
+    key:SseDebugger.key, name:'sse-debugger', id:'sse-debugger', label:'Unqlock SSE debugger',
     help:'Runs a module and shows each step.',
     on:'On. The debugger button is in the dev overlay.'
   }
@@ -66,11 +69,12 @@ function DebuggerPreference({ storageKey, name, label, help, onOff }: { storageK
 
 function OverlayOption({ option }: { option: keyof typeof overlayOptions }) {
   const settings = overlayOptions[option];
+  const access = useAccess();
   const [on, setOn] = useState(false);
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');
   // The background answers for the option and its access, since a floating menu frame may have no
-  // permissions API to check or remove access with.
+  // permissions API to check access with.
   const send = async (message: Message<'devOverlay.state'> | Message<'devOverlay.set'>) => {
     const result: { on: boolean; needsAccess?: boolean } = await sendMessage(option === 'detach' ? message : { ...message, option }, 'Could not reach Unqlock. Reopen the menu and try again.');
     setOn(result.on === true);
@@ -78,36 +82,32 @@ function OverlayOption({ option }: { option: keyof typeof overlayOptions }) {
   };
   const load = () => { send({ type:'devOverlay.state' }).catch(() => setOn(false)); };
   usePageOpen('quick-page', load);
+  // Unqork sites coming back, or going, changes whether the option runs.
+  useEffect(load, [access.state.unqork]);
   // The prompt window saves the option once access is granted there.
   useStorageChange([settings.key], changes => {
     load();
     if (changes[settings.key].newValue === true) setStatus(settings.on);
   });
+  // While the browser withholds Unqork sites, the switch asks for it, and turns the option on once allowed.
+  async function allow() {
+    setStatus('');
+    const outcome = await access.request('unqork', option);
+    if (outcome === 'granted') { await send({ type:'devOverlay.set', on:true }).catch(() => {}); setStatus(settings.on); }
+    else setStatus(outcome === 'window' ? 'Allow access in the Unqlock window.' : 'Access was not allowed, so it stays off.');
+  }
   async function change(value: boolean) {
     setPending(true);
     try {
-      if (value) {
-        // The other option may already hold the shared grant. Where access is asked in the prompt window, ask
-        // the background first so a held grant opens no window. The browser's own prompt must be shown within
-        // the click, before any await, and resolves at once for a grant already held, so it goes first.
-        let result: { on: boolean; needsAccess?: boolean } = promptWindow() ? await send({ type:'devOverlay.set', on:true }) : { on:false, needsAccess:true };
-        if (result.needsAccess) {
-          const access = await requestAccess(settings.kind, DevOverlay.matches);
-          if (access === 'window') { setStatus('Allow access in the Unqlock window.'); return; }
-          if (access === 'denied') { setStatus('Access not granted, so it stays off.'); return; }
-          result = await send({ type:'devOverlay.set', on:true });
-        }
-        setStatus(result.on ? settings.on : 'Access not granted, so it stays off.');
-      } else {
-        await send({ type:'devOverlay.set', on:false });
-        setStatus('Off.');
-      }
+      const result = await send({ type:'devOverlay.set', on:value });
+      setStatus(result.needsAccess ? 'Unqlock has no access to Unqork sites, so it stays off.' : value ? settings.on : 'Off.');
     } catch (error) { setStatus('Couldn’t save: ' + (error as Error).message); }
     finally { setPending(false); }
   }
   return (
     <>
-      <Toggle name={settings.name} label={settings.label} help={settings.help} checked={on} disabled={pending} onChange={change} />
+      <Toggle name={settings.name} label={settings.label} help={settings.help} checked={on} disabled={pending || access.pending} onChange={change}
+        reason={access.state.unqork ? '' : needs(unqork)} activate={allow} />
       <Status id={settings.id + '-status'}>{status}</Status>
       {option === 'debugger' && on && <>
         <DebuggerPreference storageKey={SseDebugger.replaceKey} name="sse-debugger-replace" label="Use instead of Unqork’s debugger" help="Server-Side Execute opens Unqlock’s debugger. Also hides Unqork’s Shortcuts manager." />
@@ -173,9 +173,8 @@ export function DebugTools() {
     ) }
   ];
   return (
-    <Page id="quick-page">
+    <Page id="quick-page" access="chip">
       <p className="debug-subtitle">Inspect data and test component behavior.</p>
-      <AccessButton id="quick-access" missing={Boolean(debug.accessOrigin)} pending={debug.accessPending} title={debug.accessOrigin || undefined} onClick={debug.requestAccess}>Enable debug tools on this site</AccessButton>
       <fieldset id="quick-controls" disabled={debug.controlsDisabled}>
         <Tabs label="Debug tools" tabs={tabs} selected={tab} onSelect={id => { debug.cancel(); setTab(id); }} />
         <Confirmation id="debug-confirmation" open={Boolean(debug.pending)} production={debug.pending?.production} text={debug.pending?.text} textId="confirmation-text"

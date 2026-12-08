@@ -18,13 +18,14 @@ function tempDir(name) {
   return folder;
 }
 
-// A copy of the built Chrome extension whose manifest already holds `hostPermissions`, so requests for them
-// resolve without a prompt, which automation cannot accept.
+// A copy of the built Chrome extension whose manifest also holds `hostPermissions`, beside the Unqork sites it
+// ships with, so requests for them resolve without a prompt, which automation cannot accept.
 function extensionWith(name, hostPermissions) {
   const folder = tempDir(name + '-extension');
   fs.cpSync(dist('chrome'), folder, { recursive:true });
   const manifestPath = path.join(folder, 'manifest.json');
-  fs.writeFileSync(manifestPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifestPath, 'utf8')), host_permissions:hostPermissions }));
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, host_permissions:[...new Set([...(manifest.host_permissions || []), ...hostPermissions])] }));
   return folder;
 }
 

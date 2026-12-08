@@ -77,7 +77,7 @@ function ToolbarSettings() {
 export function CanvasLayout() {
   const { appearance, busy, status, save } = useSettings();
   return (
-    <Page id="layout-page">
+    <Page id="layout-page" access="note">
       <fieldset id="layout-fields" className="appearance-fields" disabled={busy}>
         <AppearanceToggle setting="compact" label="Compact components" help="Shorter rows with clear type badges." />
         <LabelSettings />

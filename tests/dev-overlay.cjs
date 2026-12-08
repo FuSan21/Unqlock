@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { builtScript, close, extensionId: readExtensionId, extensionWith, frames: nextFrames, launchChrome, launchFirefox } = require('./browser.cjs');
+const { builtScript, close, extensionId: readExtensionId, frames: nextFrames, launchChrome, launchFirefox } = require('./browser.cjs');
 // The Firefox branch injects the built content scripts into every fixture page, the popup included.
 const source = name => builtScript('firefox', name);
 const html = fs.readFileSync(path.join(__dirname, 'fixtures/dev-overlay.html'), 'utf8');
@@ -32,10 +32,8 @@ async function run(firefoxMode) {
       const script = document.createElement('script'); script.setAttribute('data-overlay-test', ''); script.textContent = ${JSON.stringify(source('dev-overlay.js'))}; document.head.append(script);
     };` });
   } else {
-    // Turning the option on requests unqork.io access through a prompt automation cannot accept, so this
-    // copy of the extension holds that access already and the request resolves without one.
-    const extensionPath = extensionWith('overlay', ['https://*.unqork.io/*']);
-    context = await launchChrome('overlay', { extension:extensionPath });
+    // The shipped manifest holds Unqork sites, so the option turns on without a prompt.
+    context = await launchChrome('overlay');
   }
   try {
     const errors = [];

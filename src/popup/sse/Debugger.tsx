@@ -132,8 +132,12 @@ export function Debugger() {
     const removed = (id: number) => { if (id === tab) setUnavailable('The builder tab this window belongs to was closed. Open a module in the builder, then choose Open in Unqlock debugger in its dev overlay.'); };
     // Environments decides what is production and whether it may run, so its changes apply at once.
     const stored = (changes: Record<string, unknown>, area: string) => { if (area === 'local' && changes.environment) load(); };
-    // Open in Unqlock debugger, chosen again in the tab, brings the window to the module the tab is on.
-    const message = (sent: { type?: string; tab?: number } | undefined) => { if (sent?.type === 'sse.follow' && sent.tab === tab) { followTab.current = true; load(); } };
+    // Open in Unqlock debugger, chosen again in the tab, brings the window to the module the tab is on. Site access
+    // withheld or allowed again in the browser shows at once, and the window recovers by itself.
+    const message = (sent: { type?: string; tab?: number } | undefined) => {
+      if (sent?.type === 'sse.follow' && sent.tab === tab) { followTab.current = true; load(); }
+      if (sent?.type === 'access.changed') load();
+    };
     api.tabs?.onUpdated?.addListener(updated);
     api.tabs?.onRemoved?.addListener(removed);
     api.storage?.onChanged?.addListener(stored);

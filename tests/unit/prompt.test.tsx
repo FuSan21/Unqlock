@@ -19,9 +19,9 @@ test.each(apiNames)('site access: describe, decline, allow and finish (%s)', asy
       return { ok:true };
     } },
     permissions:{ request:async ({ origins }: { origins: string[] }) => { requests.push(origins); return answer; } }
-  }, 'kind=debug&tab=7');
-  expect(messages[0]).toEqual({ type:'prompt.describe', kind:'debug', tab:'7' });
-  expect(byId('prompt-title').textContent).toBe('Allow Debug tools on first-prod.unqork.io?');
+  }, 'kind=page&tab=7');
+  expect(messages[0]).toEqual({ type:'prompt.describe', kind:'page', tab:'7' });
+  expect(byId('prompt-title').textContent).toBe('Allow Unqlock on first-prod.unqork.io?');
   expect(query('.prompt-sites').textContent).toBe('first-prod.unqork.io');
   expect(document.activeElement?.id).toBe('prompt-allow');
 
@@ -34,7 +34,7 @@ test.each(apiNames)('site access: describe, decline, allow and finish (%s)', asy
 
   answer = true;
   click('prompt-allow'); await settle();
-  expect(messages.at(-1)).toEqual({ type:'prompt.granted', kind:'debug', tab:'7' });
+  expect(messages.at(-1)).toEqual({ type:'prompt.granted', kind:'page', tab:'7' });
   expect(byId('prompt-title').textContent).toBe('Access allowed');
   expect(document.activeElement?.id).toBe('prompt-close');
   click('prompt-close');
@@ -50,7 +50,7 @@ test('an address without a request asks for nothing', async () => {
 
 test('site access: a failed lookup explains itself, and Escape closes the window', async () => {
   const close = vi.spyOn(window, 'close').mockImplementation(() => {});
-  await renderPrompt('chrome', { runtime:{ sendMessage:async () => ({ ok:false, error:'Page is not configured.' }) } }, 'kind=debug&tab=7');
+  await renderPrompt('chrome', { runtime:{ sendMessage:async () => ({ ok:false, error:'Page is not configured.' }) } }, 'kind=page&tab=7');
   expect(byId('prompt-title').textContent).toBe('Access was not changed');
   expect(query('[role="alert"]').textContent).toMatch(/Page is not configured/);
   press('Escape');
@@ -62,7 +62,7 @@ test('site access: nothing left to ask for finishes at once', async () => {
   await renderPrompt('browser', { runtime:{ sendMessage:async (message: Message) => {
     messages.push(message);
     return message.type === 'prompt.describe' ? { ok:true, origins:[] } : { ok:true };
-  } } }, 'kind=badges');
+  } } }, 'kind=domains');
   expect(messages.map(message => message.type)).toEqual(['prompt.describe', 'prompt.granted']);
   expect(byId('prompt-title').textContent).toBe('Access allowed');
 });
@@ -130,7 +130,7 @@ test('site access: the allowed window closes itself after counting down from 5',
   vi.useFakeTimers({ shouldAdvanceTime:true });
   try {
     await renderPrompt('browser', { runtime:{ sendMessage:async (message: Message) =>
-      message.type === 'prompt.describe' ? { ok:true, origins:[] } : { ok:true } } }, 'kind=sseDebugger');
+      message.type === 'prompt.describe' ? { ok:true, origins:[] } : { ok:true } } }, 'kind=unqork&then=debugger');
     expect(byId('prompt-title').textContent).toBe('Access allowed');
     expect(byId('prompt-closing').textContent).toBe('Closing in 5…');
     for (const left of [4, 3, 2, 1]) {

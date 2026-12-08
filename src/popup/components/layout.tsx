@@ -1,4 +1,6 @@
 import { useEffect, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
+import { originLabel } from '@/lib/access';
+import { useAccess } from '../access';
 import { pageTitles, usePages, type PageId } from '../pages';
 import { Unavailable } from './Unavailable';
 
@@ -7,11 +9,30 @@ interface PageProps {
   // The page's own title and its element's ID, by default from pageTitles and the page's ID.
   title?: string;
   titleId?: string;
+  // Whether the page's features need access to the page the popup acts on: a chip beside the title says when it is
+  // missing, and `note` adds that the page's settings apply once it is allowed.
+  access?: 'chip' | 'note';
   children: ReactNode;
 }
 
+// Beside a page's title while the page the popup acts on has no site access; a click asks for it.
+function AccessChip({ note }: { note: boolean }) {
+  const access = useAccess();
+  if (!access.pageMissing) return null;
+  const site = originLabel(access.state.page!.origin);
+  return (
+    <>
+      <button type="button" className="access-chip" disabled={access.pending} title={access.reason} onClick={() => { access.request('page'); }}>
+        No access to {site}
+      </button>
+      {note && <p className="access-note">These settings are saved now and apply once Unqlock has access to {site}.</p>}
+      {access.message && <p className="access-note" role="status">{access.message}</p>}
+    </>
+  );
+}
+
 // A feature page: a back button, a focusable title and the page's content.
-export function Page({ id, title = pageTitles[id], titleId = id.replace(/-page$/, '-title'), children }: PageProps) {
+export function Page({ id, title = pageTitles[id], titleId = id.replace(/-page$/, '-title'), access, children }: PageProps) {
   const { current, visit, back } = usePages();
   const heading = useRef<HTMLHeadingElement>(null);
   const shown = current === id;
@@ -22,6 +43,7 @@ export function Page({ id, title = pageTitles[id], titleId = id.replace(/-page$/
     <section id={id} className="page" aria-labelledby={titleId} hidden={!shown}>
       <button className="page-back" type="button" onClick={() => back()}>‹ Home</button>
       <h2 ref={heading} id={titleId} className="page-title" tabIndex={-1}>{title}</h2>
+      {access && <AccessChip note={access === 'note'} />}
       {children}
     </section>
   );
@@ -104,12 +126,14 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   reason?: string;
   // The name used in "Why … is unavailable"; defaults to the button's aria-label or text.
   name?: string;
+  // What clicking the unavailable button does, such as asking for the access it needs.
+  activate?: () => void;
 }
 
-export function Button({ variant, reason = '', name, className, disabled, children, ...props }: ButtonProps) {
+export function Button({ variant, reason = '', name, activate, className, disabled, children, ...props }: ButtonProps) {
   const classes = [variant === 'primary' ? 'primary' : variant === 'link' ? 'link-button' : '', className].filter(Boolean).join(' ') || undefined;
   return (
-    <Unavailable reason={reason} label={name ?? props['aria-label'] ?? (typeof children === 'string' ? children : '')}>
+    <Unavailable reason={reason} onActivate={activate} label={name ?? props['aria-label'] ?? (typeof children === 'string' ? children : '')}>
       <button type="button" className={classes} disabled={Boolean(reason) || disabled} {...props}>{children}</button>
     </Unavailable>
   );

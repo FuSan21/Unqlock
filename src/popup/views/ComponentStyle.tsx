@@ -89,7 +89,7 @@ function ColorSettings() {
 export function ComponentStyle() {
   const { appearance, busy, status, save } = useSettings();
   return (
-    <Page id="style-page">
+    <Page id="style-page" access="note">
       <Note>Turn styling on or off with Component styling on the home menu.</Note>
       <fieldset id="style-fields" className="appearance-fields" disabled={busy}>
         <SettingsHeading>Apply styling to</SettingsHeading>

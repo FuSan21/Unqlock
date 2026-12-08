@@ -1,13 +1,13 @@
 import { api, type Stored } from './api';
-import type { AccessKind } from './access';
+import type { AccessKind, AccessState, AfterGrant } from './access';
 import type { Group, EnvironmentSettings } from './environment';
 import type { QuickRequest, QuickResult } from './quick-actions';
 
 // The messages the background answers, with what each sends and what a successful reply adds to `ok`.
 // Senders and the background both type against this list, so the two sides cannot drift apart.
 
-// What the prompt window can be opened for by a popup; Debug tools open theirs through debug.permission.
-export const promptKinds = ['devOverlay', 'sseDebugger', 'badges', 'import'] as const;
+// What the prompt window can be opened for by a popup: site access, or a settings file to import.
+export const promptKinds = ['unqork', 'page', 'domains', 'import'] as const;
 export type PromptKind = typeof promptKinds[number];
 
 export interface EnvironmentRequest {
@@ -17,11 +17,17 @@ export interface EnvironmentRequest {
   replace?: EnvironmentSettings;
 }
 interface EnvironmentReply { config: Stored; missingOrigins?: string[] }
-interface PromptRequest { kind: AccessKind; tab?: string }
+// `then` names an option the background turns on once the access is granted.
+interface PromptRequest { kind: AccessKind; tab?: string; then?: AfterGrant }
 interface OverlayRequest { option?: 'debugger' }
 
 export interface Messages {
-  'prompt.open': { request: { kind: PromptKind }; reply: { granted: boolean } };
+  'prompt.open': { request: { kind: PromptKind; then?: AfterGrant }; reply: { granted: boolean } };
+  'access.state': { request: { url?: string }; reply: AccessState };
+  // Before a request a Firefox toolbar popup makes itself: it closes when the browser's prompt opens, so the
+  // background finishes what the grant was for.
+  'access.intent': { request: { then: AfterGrant }; reply: object };
+  'access.remove': { request: { origin: string }; reply: object };
   'prompt.describe': { request: PromptRequest; reply: { origins: string[]; host?: string } };
   'prompt.granted': { request: PromptRequest; reply: object };
   'devOverlay.state': { request: OverlayRequest; reply: { on: boolean } };
@@ -29,8 +35,6 @@ export interface Messages {
   'sse.open': { request: { width?: number; height?: number; left?: number; top?: number }; reply: object };
   'floating.open': { request: object; reply: object };
   'floating.target': { request: object; reply: { tab: { id: number; url: string } } };
-  'debug.access': { request: object; reply: { granted: boolean } };
-  'debug.permission': { request: object; reply: { granted: boolean } };
   'debug.execute': { request: { request: QuickRequest }; reply: { result?: QuickResult } };
   'environment.observe': { request: object; reply: { config: Stored } };
   'environment.read': { request: EnvironmentRequest; reply: EnvironmentReply };

@@ -231,7 +231,7 @@ test.each(apiNames)('export by copy and download, review and import by paste and
   paste(JSON.stringify(debug));
   choose(['debug']);
   click('import-apply'); await settle();
-  expect(importStatus()).toBe('Imported Debug tools. Turn on Detach dev overlay in Debug tools to allow access to Unqork.');
+  expect(importStatus()).toBe('Imported Debug tools. Detach dev overlay stayed off: allow Unqork sites in Site access, then turn it on in Debug tools.');
   expect([store.devOverlayDetach, store.sseDebugger, store.sseDebuggerReplace, store.sseDebuggerKeepRuns]).toEqual([false, false, false, false]);
   expect(messages.filter(message => message.type === 'devOverlay.set')).toEqual([{ type:'devOverlay.set', on:true }, { type:'devOverlay.set', on:false, option:'debugger' }]);
   expect(localStorage.getItem('unqlock.sse.runs')).toBeNull();

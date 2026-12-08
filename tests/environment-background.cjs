@@ -28,8 +28,8 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     let popupWindows = [];
     let temporaryAccess = false;
     let injection;
-    // Pages told that access was granted in the prompt window.
-    const notices = [];
+    // Chrome's own access requests in the toolbar, where the browser has them.
+    const hostRequests = [];
     const events = {};
     const event = key => ({ addListener:fn => { events[key] = fn; } });
     const api = {
@@ -53,7 +53,12 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
         sendMessage:async message => { broadcasts.push(message); },
         onStartup:event('startup'), onInstalled:event('installed')
       },
-      permissions:{ contains:async ({ origins }) => origins.every(origin => granted.has(origin)), remove:async ({ origins }) => { origins.forEach(origin => granted.delete(origin)); return true; }, onAdded:event('added'), onRemoved:event('removed') },
+      permissions:{
+        contains:async ({ origins }) => origins.every(origin => granted.has(origin)), remove:async ({ origins }) => { origins.forEach(origin => granted.delete(origin)); return true; },
+        onAdded:event('added'), onRemoved:event('removed'),
+        // Chrome 133 and later; Firefox has none, so its branch checks the feature test.
+        ...(apiName === 'chrome' ? { addHostAccessRequest:async request => { hostRequests.push(request); } } : {})
+      },
       scripting:{
         getRegisteredContentScripts:async ({ ids }) => scripts.filter(script => ids.includes(script.id)),
         registerContentScripts:async added => {
@@ -78,7 +83,6 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
       tabs:{
         query:async () => openTabs, get:async id => ({ id, windowId:3, active:true }),
         sendMessage:async (id, message, options) => {
-          if (message.type === 'access.changed') { notices.push({ tab:id, kind:message.kind }); return { ok:true }; }
           assert.equal(message.type, 'floating.source');
           assert.equal(options.frameId, 0);
           if (!pageUrl) throw new Error('Receiving end does not exist.');
@@ -104,6 +108,10 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     const send = (message, sender = popup) => new Promise(resolve => {
       if (messageListener(message, sender, resolve) !== true) resolve(undefined);
     });
+    // Lets the background finish what a permissions event started.
+    const flush = async () => { for (let round = 0; round < 20; round++) await new Promise(resolve => setTimeout(resolve, 0)); };
+    const unqork = 'https://*.unqork.io/*';
+    const plain = value => JSON.parse(JSON.stringify(value));
     const visit = hostname => send({ type:'environment.observe', hostname:'ignored-prod.unqork.io' }, { url:'https://' + hostname + '/app', frameId:0 });
     const embedded = { url:'extension://test/popup.html', frameId:2, tab:{id:7} };
     const page = { url:pageUrl, frameId:0, tab:{id:7} };
@@ -114,32 +122,34 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     // Only the page's own top frame may report an address, and it survives a worker restart.
     assert.equal((await send({ type:'floating.open' }, page)).ok, true);
     assert.equal(popupWindows.length, 0, 'The badge keeps its embedded menu in both browsers');
-    assert.equal((await send({type:'debug.access'}, embedded)).granted, false);
-    temporaryAccess = true;
-    assert.equal((await send({type:'debug.access'}, embedded)).granted, true);
-    assert.equal((await send({type:'debug.permission'}, embedded)).granted, true);
-    assert.equal(popupWindows.length, 0, 'Temporary access needs no permission window');
-    temporaryAccess = false;
-    granted.add('https://first-prod.unqork.io/*');
-    assert.equal((await send({type:'debug.permission'}, embedded)).granted, true);
-    assert.equal(popupWindows.length, 0, 'Saved access needs no permission window');
+    // What access Unqlock holds, and what the page a popup or floating menu acts on needs. A toolbar popup names
+    // its page; a floating menu's page is its own tab, as the badge reported it.
+    assert.deepEqual(plain(await send({ type:'access.state', url:pageUrl })), { ok:true, unqork:false, domains:[], page:{ origin:unqork, host:'first-prod.unqork.io', granted:false } });
+    granted.add(unqork);
+    assert.deepEqual(plain(await send({ type:'access.state', url:'https://evil.test/' }, embedded)), { ok:true, unqork:true, domains:[], page:{ origin:unqork, host:'first-prod.unqork.io', granted:true } }, 'A frame cannot name another page');
+    assert.equal((await send({ type:'access.state', url:'https://example.test/' })).page, null, 'A page Unqlock does not serve needs nothing');
+    assert.equal((await send({ type:'access.state' }, { url:'extension://test/sse.html?tab=9', frameId:0, tab:{ id:60 } })).ok, true, 'The debugger window reads it');
+    assert.equal(await send({ type:'access.state' }, page), undefined, 'Pages cannot read it');
+    // Asking for the page's access from a floating menu opens the prompt window, unless the browser already holds it.
+    assert.equal((await send({ type:'prompt.open', kind:'page' }, embedded)).granted, true);
+    assert.equal(popupWindows.length, 0, 'Access already held needs no permission window');
     granted.clear();
-    assert.equal((await send({type:'debug.permission'}, embedded)).granted, false);
-    assert.equal(popupWindows[0].url, 'extension://test/prompt.html?kind=debug&tab=7');
+    assert.equal((await send({ type:'prompt.open', kind:'page' }, embedded)).granted, false);
+    assert.equal(popupWindows[0].url, 'extension://test/prompt.html?kind=page&tab=7');
     assert.equal(popupWindows[0].type, 'popup');
+    assert.equal(await send({ type:'prompt.open', kind:'page' }, popup), undefined, 'The toolbar popup names no page and asks itself');
     // The prompt window asks the background what to request; its address names only the kind and tab.
-    const prompt = { url:'extension://test/prompt.html?kind=debug&tab=7', frameId:0, tab:{ id:40 } };
-    const described = await send({ type:'prompt.describe', kind:'debug', tab:'7' }, prompt);
-    assert.deepEqual([...described.origins], ['https://first-prod.unqork.io/*']);
-    assert.equal(described.host, 'first-prod.unqork.io');
-    assert.equal(await send({ type:'prompt.describe', kind:'debug', tab:'7' }, popup), undefined, 'Only the prompt window describes a request');
+    const prompt = { url:'extension://test/prompt.html?kind=page&tab=7', frameId:0, tab:{ id:40 } };
+    const described = await send({ type:'prompt.describe', kind:'page', tab:'7' }, prompt);
+    assert.deepEqual([...described.origins], [unqork]);
+    assert.equal(described.host, 'Unqork sites');
+    assert.equal(await send({ type:'prompt.describe', kind:'page', tab:'7' }, popup), undefined, 'Only the prompt window describes a request');
     assert.equal(await send({ type:'prompt.describe', kind:'everything', tab:'7' }, prompt), undefined);
-    assert.equal(await send({ type:'prompt.describe', kind:'debug', tab:'-1' }, prompt), undefined);
-    assert.equal((await send({ type:'prompt.granted', kind:'debug', tab:'7' }, prompt)).ok, false, 'A grant the browser does not hold finishes nothing');
-    assert.equal(notices.length, 0);
-    granted.add('https://first-prod.unqork.io/*');
-    assert.equal((await send({ type:'prompt.granted', kind:'debug', tab:'7' }, prompt)).ok, true);
-    assert.deepEqual(notices, [{ tab:7, kind:'debug' }], 'The floating menu learns through its page');
+    assert.equal(await send({ type:'prompt.describe', kind:'debug', tab:'7' }, prompt), undefined, 'Kinds before Site access are gone');
+    assert.equal(await send({ type:'prompt.describe', kind:'page', tab:'-1' }, prompt), undefined);
+    assert.equal((await send({ type:'prompt.granted', kind:'page', tab:'7' }, prompt)).ok, false, 'A grant the browser does not hold finishes nothing');
+    granted.add(unqork);
+    assert.equal((await send({ type:'prompt.granted', kind:'page', tab:'7' }, prompt)).ok, true);
     granted.clear();
     const request = { action:'log', url:pageUrl };
     assert.equal((await send({type:'debug.execute', request}, embedded)).result.ok, true);
@@ -269,24 +279,25 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     assert.equal(registrations().length, 1);
     openTabs = [];
 
-    // Detach dev overlay, custom-domain badges and Firefox file imports open the prompt window too.
+    // Detach dev overlay and the debugger ask for Unqork sites while the browser withholds them, naming what the
+    // grant is for; custom domains and Firefox file imports open the prompt window too.
     const prompted = () => popupWindows.at(-1);
-    const overlayPrompt = { ...prompt, url:'extension://test/prompt.html?kind=devOverlay&tab=7' };
-    granted.delete('https://*.unqork.io/*');
-    assert.equal((await send({ type:'prompt.open', kind:'devOverlay' }, embedded)).granted, false);
-    assert.equal(prompted().url, 'extension://test/prompt.html?kind=devOverlay&tab=7', 'A floating menu names its tab');
-    assert.deepEqual([...(await send({ type:'prompt.describe', kind:'devOverlay' }, overlayPrompt)).origins], ['https://*.unqork.io/*']);
+    const unqorkPrompt = { ...prompt, url:'extension://test/prompt.html?kind=unqork&tab=7&then=detach' };
+    granted.delete(unqork);
+    assert.equal((await send({ type:'prompt.open', kind:'unqork', then:'detach' }, embedded)).granted, false);
+    assert.equal(prompted().url, 'extension://test/prompt.html?kind=unqork&tab=7&then=detach', 'A floating menu names its tab');
+    assert.equal((await send({ type:'prompt.open', kind:'unqork', then:'everything' }, embedded)).granted, false);
+    assert.equal(prompted().url, 'extension://test/prompt.html?kind=unqork&tab=7', 'Only known follow-ups are passed on');
+    assert.deepEqual([...(await send({ type:'prompt.describe', kind:'unqork' }, unqorkPrompt)).origins], [unqork]);
     assert.equal((await send({ type:'prompt.open', kind:'import' }, popup)).ok, true);
     assert.equal(prompted().url, 'extension://test/prompt.html?kind=import', 'A toolbar popup names no tab');
     assert.equal(prompted().width, 460);
-    assert.equal(await send({ type:'prompt.open', kind:'debug' }, popup), undefined, 'Debug tools go through debug.permission');
+    assert.equal(await send({ type:'prompt.open', kind:'devOverlay' }, popup), undefined, 'Kinds before Site access are gone');
     assert.equal(await send({ type:'prompt.open', kind:'import' }, { url:'https://evil.test/', frameId:0, tab:{ id:7 } }), undefined);
     // Granting turns the option on in the background, since a Firefox toolbar popup has closed by then.
-    granted.add('https://*.unqork.io/*');
-    notices.length = 0;
-    assert.equal((await send({ type:'prompt.granted', kind:'devOverlay', tab:'7' }, overlayPrompt)).ok, true);
+    granted.add(unqork);
+    assert.equal((await send({ type:'prompt.granted', kind:'unqork', tab:'7', then:'detach' }, unqorkPrompt)).ok, true);
     assert.equal(overlayOn, true);
-    assert.deepEqual(notices, [{ tab:7, kind:'devOverlay' }]);
     // The option itself is read and changed here, for menus without a permissions API.
     assert.deepEqual({ ...await send({ type:'devOverlay.state' }, embedded) }, { ok:true, on:true });
     assert.equal(await send({ type:'devOverlay.state' }, page), undefined, 'Pages cannot read it');
@@ -295,15 +306,59 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     assert.equal(await send({ type:'devOverlay.set', on:false }, { url:'https://evil.test/', frameId:0, tab:{ id:7 } }), undefined);
     assert.deepEqual({ ...await send({ type:'devOverlay.set', on:false }, embedded) }, { ok:true, on:false });
     assert.equal(overlayOn, false);
-    assert(!granted.has('https://*.unqork.io/*'), 'Turning it off gives the access back');
+    assert(granted.has(unqork), 'Turning it off keeps Unqork sites, which the manifest holds');
+    granted.delete(unqork);
     assert.deepEqual({ ...await send({ type:'devOverlay.set', on:true }, embedded) }, { ok:true, on:false, needsAccess:true }, 'On needs the access first');
     assert.equal(overlayOn, false);
-    granted.add('https://*.unqork.io/*');
+    granted.add(unqork);
     assert.deepEqual({ ...await send({ type:'devOverlay.set', on:true }, embedded) }, { ok:true, on:true });
     assert.equal(overlayOn, true);
     const windows = popupWindows.length;
-    assert.equal((await send({ type:'prompt.open', kind:'devOverlay' }, popup)).granted, true, 'Access already held needs no window');
+    assert.equal((await send({ type:'prompt.open', kind:'unqork' }, popup)).granted, true, 'Access already held needs no window');
     assert.equal(popupWindows.length, windows);
+
+    // A Firefox toolbar popup closes when the browser's prompt opens, so it says first what the grant is for, and
+    // the background finishes it when the grant arrives, from any source.
+    overlayOn = false;
+    granted.delete(unqork);
+    events.removed();
+    await flush();
+    assert.equal(await send({ type:'access.intent', then:'detach' }, page), undefined, 'Pages cannot leave intents');
+    assert.equal(await send({ type:'access.intent', then:'everything' }), undefined);
+    assert.equal((await send({ type:'access.intent', then:'detach' })).ok, true);
+    assert.equal(overlayOn, false);
+    broadcasts.length = 0;
+    granted.add(unqork);
+    events.added();
+    await flush();
+    assert.equal(overlayOn, true, 'The grant finishes the intent');
+    assert.equal('access.intents' in session, false);
+    assert.deepEqual(plain(broadcasts), [{ type:'access.changed' }], 'Every open page hears of it');
+    // An intent older than a minute is dropped, and one is never finished twice.
+    session['access.intents'] = [{ then:'debugger', at:Date.now() - 61e3 }];
+    events.added();
+    await flush();
+    assert.notEqual(debuggerOn, true);
+    assert.equal('access.intents' in session, false);
+    // Taking access away in the browser reaches every page too.
+    broadcasts.length = 0;
+    granted.delete(unqork);
+    events.removed();
+    await flush();
+    assert.deepEqual(plain(broadcasts), [{ type:'access.changed' }]);
+    // Where Chrome can, a tab that finishes loading while Unqork sites is withheld gets Chrome's own request.
+    hostRequests.length = 0;
+    events['updated-tab'](9, { status:'complete' });
+    await flush();
+    assert.deepEqual(plain(hostRequests), apiName === 'chrome' ? [{ tabId:9, pattern:unqork }] : []);
+    granted.add(unqork);
+    hostRequests.length = 0;
+    events['updated-tab'](9, { status:'complete' });
+    await flush();
+    assert.deepEqual(hostRequests, [], 'Nothing to ask for once it is held');
+    events.added();
+    await flush();
+
     // The Unqlock SSE debugger shares the dev overlay's isolated script and access: that script is registered
     // while either option is on, the MAIN-world guard only for Detach.
     granted.add('https://*.unqork.io/*');
@@ -316,9 +371,8 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     events.changed({ devOverlayDetach:{ newValue:true } }, 'local');
     await settled();
     assert.deepEqual(overlayScripts(), ['unqlock-dev-overlay', 'unqlock-dev-overlay-guard']);
-    // Turning Detach off keeps the access the debugger needs.
+    // Turning Detach off leaves the debugger on.
     assert.deepEqual({ ...await send({ type:'devOverlay.set', on:false }, embedded) }, { ok:true, on:false });
-    assert(granted.has('https://*.unqork.io/*'), 'The debugger still needs the access');
     assert.deepEqual({ ...await send({ type:'devOverlay.state', option:'debugger' }, embedded) }, { ok:true, on:true });
     events.changed({ devOverlayDetach:{ newValue:false } }, 'local');
     await settled();
@@ -367,20 +421,34 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     events.changed({ sseDebugger:{ newValue:false } }, 'local');
     await settled();
     assert.deepEqual(overlayScripts(), []);
-    // Badges ask for the saved custom domains still missing, then register and inject them.
+    // Custom domains ask for the saved ones still missing; the grant registers and injects their badges.
     granted.delete('*://custom.test/*');
-    assert.equal((await send({ type:'prompt.open', kind:'badges' }, popup)).granted, false);
-    const badgePrompt = { ...prompt, url:'extension://test/prompt.html?kind=badges' };
-    assert.deepEqual([...(await send({ type:'prompt.describe', kind:'badges' }, badgePrompt)).origins], ['*://custom.test/*']);
+    events.removed();
+    await flush();
+    assert.deepEqual(plain((await send({ type:'access.state' })).domains), [{ origin:'*://custom.test/*', granted:false }]);
+    assert.equal((await send({ type:'prompt.open', kind:'domains' }, popup)).granted, false);
+    const domainPrompt = { ...prompt, url:'extension://test/prompt.html?kind=domains' };
+    assert.deepEqual([...(await send({ type:'prompt.describe', kind:'domains' }, domainPrompt)).origins], ['*://custom.test/*']);
+    assert.equal((await send({ type:'prompt.granted', kind:'domains' }, domainPrompt)).ok, false);
     granted.add('*://custom.test/*');
     openTabs = [{ id:12, url:'https://custom.test/app' }];
     injected.length = 0;
-    assert.equal((await send({ type:'prompt.granted', kind:'badges' }, badgePrompt)).ok, true);
+    events.added();
+    await flush();
+    assert.equal((await send({ type:'prompt.granted', kind:'domains' }, domainPrompt)).ok, true);
     assert.equal(registrations()[0].matches[0], '*://custom.test/*');
     assert(injected.includes('/content-scripts/environment-badge.js'), 'Open tabs on the domain get the badge');
+    assert.deepEqual(plain((await send({ type:'access.state', url:'https://custom.test/app' })).page), { origin:'*://custom.test/*', host:'custom.test', granted:true });
     openTabs = [];
+    // Site access removes a custom domain's access, never Unqork sites', and only from the popup.
+    assert.equal(await send({ type:'access.remove', origin:unqork }), undefined);
+    assert.equal(await send({ type:'access.remove', origin:'*://custom.test/*' }, page), undefined);
+    assert.equal((await send({ type:'access.remove', origin:'*://other.test/*' })).ok, false);
+    assert.equal((await send({ type:'access.remove', origin:'*://custom.test/*' })).ok, true);
+    assert(!granted.has('*://custom.test/*'));
+    assert(granted.has(unqork));
     // The prompt window imports settings files through the same environment messages.
     assert.equal((await send({ type:'environment.read' }, { ...prompt, url:'extension://test/prompt.html?kind=import' })).ok, true);
   }
-  console.log('PASS: serialized discovery, group edits, sender validation, persistent custom-domain registration, Detach dev overlay and SSE debugger registration, debugger windows, prompt window requests and grants, revocation, deletion, imports and startup in both API branches.');
+  console.log('PASS: serialized discovery, group edits, sender validation, persistent custom-domain registration, Detach dev overlay and SSE debugger registration, debugger windows, site access state, broadcasts, intents, Chrome’s host access requests, prompt window requests and grants, revocation, deletion, imports and startup in both API branches.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

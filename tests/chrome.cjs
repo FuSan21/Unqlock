@@ -46,7 +46,8 @@ const lib = require('./lib.cjs');
     const layoutCompact = page.locator('#layout-page').getByLabel('Compact components', {exact:true});
     await page.goto(`chrome-extension://${installed.id}/popup.html`);
     await status('Ready');
-    assert.match(await page.locator('#environment-summary').innerText(), /Open an Unqork page/);
+    // The manifest holds Unqork sites, so the popup reads the builder tab's address and names its host before it is mapped.
+    assert.equal(await page.locator('#environment-summary').innerText(), 'UNKNOWN · another-tenant.unqork.io');
     assert.equal(await page.locator('#version').textContent(), 'v' + require('../package.json').version, 'The header shows the packaged version');
     await builder.waitForSelector('#unqlock-environment');
     assert.equal(await builder.locator('#unqlock-environment span').isVisible(), false);

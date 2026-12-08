@@ -197,7 +197,7 @@ export function BuilderPanels() {
   }, []);
 
   return (
-    <Page id="panels-page">
+    <Page id="panels-page" access="note">
       <form id="panels-form" aria-busy={busy} onSubmit={event => event.preventDefault()}>
         <fieldset id="panels-fields" disabled={loading}>
           <Card title="Navigation tabs">

@@ -38,9 +38,8 @@ export default defineBackground(() => {
     }
     return { permitted, missing };
   }
-  // The dev overlay's scripts exist only while Detach dev overlay or the Unqlock SSE debugger is on and
-  // their site access is granted: Chrome does not extend the manifest content scripts' access to
-  // registered ones. Turning one on also adds its button to builder tabs already open; the guard, which
+  // The dev overlay's scripts exist only while Detach dev overlay or the Unqlock SSE debugger is on and the browser
+  // grants Unqork sites, which it may withhold although the manifest asks for it. Turning one on also adds its button to builder tabs already open; the guard, which
   // only Detach needs, can only take effect from their next load.
   const overlayOptions = async () => {
     const stored = await api.storage.local.get([DevOverlay.key, SseDebugger.key]);
@@ -88,16 +87,8 @@ export default defineBackground(() => {
     const stored = (await api.storage.session.get(key))[key];
     return (stored as string | undefined) || (await api.tabs.get(tabId)).url!;
   }
-  async function debugAccess(tab: { id: number; url: string }) {
-    if (await api.permissions.contains({ origins:[new URL(tab.url).origin + '/*'] })) return true;
-    // An existing activeTab grant can permit execution without a persistent host grant.
-    try {
-      const results = await api.scripting.executeScript({ target:{ tabId:tab.id }, func:() => true });
-      return results[0]?.result === true;
-    } catch { return false; }
-  }
   // The prompt window asks for access or picks a settings file where a popup cannot (src/lib/access.ts).
-  const fromPage = (sender: { url?: string }, file: '/popup.html' | typeof Access.page) => sender.url?.split('?')[0] === api.runtime.getURL(file);
+  const fromPage = (sender: { url?: string }, file: '/popup.html' | typeof Access.page | typeof SseDebugger.page) => sender.url?.split('?')[0] === api.runtime.getURL(file);
   // The address of the top frame that sent a message, from the browser rather than the page, when it is a web
   // page using one of `protocols`.
   function topPage(sender: { url?: string; frameId?: number }, protocols = ['https:']) {
@@ -107,9 +98,9 @@ export default defineBackground(() => {
       return protocols.includes(url.protocol) ? url : null;
     } catch { return null; }
   }
-  const onUnqork = (url: URL | null) => url !== null && url.hostname.endsWith('.unqork.io');
-  async function openPrompt(kind: Access.AccessKind | 'import', tabId?: number) {
-    const query = new URLSearchParams({ kind, ...(tabId === undefined ? {} : { tab:String(tabId) }) });
+  const onUnqork = (url: URL | null) => url !== null && Access.onUnqork(url.hostname);
+  async function openPrompt(kind: Access.AccessKind | 'import', tabId?: number, then?: Access.AfterGrant) {
+    const query = new URLSearchParams({ kind, ...(tabId === undefined ? {} : { tab:String(tabId) }), ...(then ? { then } : {}) });
     await api.windows.create({ url:api.runtime.getURL(Access.page) + '?' + query, type:'popup', ...Access.sizes[kind === 'import' ? 'import' : 'access'] });
   }
   // A configured web page in a tab, read through the page itself since host access may be missing.
@@ -119,37 +110,88 @@ export default defineBackground(() => {
     const url = new URL(href);
     if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Unsupported page.');
     const config = await readConfig();
-    if (!url.hostname.endsWith('.unqork.io') && !config.groups.some(group => group.domains.some(domain => domain.hostname === url.hostname))) throw new Error('Page is not configured.');
+    if (!Access.onUnqork(url.hostname) && !config.groups.some(group => group.domains.some(domain => domain.hostname === url.hostname))) throw new Error('Page is not configured.');
     return { href, url, config };
   }
-  // What each kind of request asks for. Badges ask for the saved custom domains not yet granted.
+  // What each kind of request asks for: Unqork sites, the page a floating menu is on, or the saved custom domains
+  // not yet granted.
   async function accessOrigins(kind: Access.AccessKind, tabId?: number) {
-    if (kind === 'devOverlay' || kind === 'sseDebugger') return DevOverlay.matches;
-    if (kind === 'debug') {
-      if (tabId === undefined) throw new Error('Debug tools need a page.');
-      return [(await configuredPage(tabId)).url.origin + '/*'];
+    if (kind === 'unqork') return [Access.unqork];
+    if (kind === 'page') {
+      if (tabId === undefined) throw new Error('Site access needs a page.');
+      return [Access.originFor((await configuredPage(tabId)).href)];
     }
     return (await customAccess(await readConfig())).missing;
   }
-  // Finishes a granted request in the background, since a Firefox toolbar popup has closed by now.
-  async function afterGrant(kind: Access.AccessKind, tabId?: number) {
-    // In the queue with devOverlay.set, which reads one option to decide whether to give the shared grant back.
-    if (kind === 'devOverlay') await serial(() => api.storage.local.set({ [DevOverlay.key]:true }));
-    if (kind === 'sseDebugger') await serial(() => api.storage.local.set({ [SseDebugger.key]:true }));
-    if (kind === 'badges') {
-      // Read inside the queue, so a save queued meanwhile is not overwritten with the older domains.
-      const { permitted } = await serial(async () => syncScripts(await readConfig()));
-      if (permitted.length) for (const tab of await api.tabs.query({ url:permitted })) {
-        if (tab.id !== undefined) api.scripting.executeScript({ target:{ tabId:tab.id }, files:['/content-scripts/environment-badge.js'] }).catch(() => {});
+  const granted = (origins: string[]) => origins.length ? api.permissions.contains({ origins }) : Promise.resolve(true);
+
+  // The access Unqlock holds, and the access the page at `href` needs when Unqlock serves it.
+  async function accessState(href?: string): Promise<Access.AccessState> {
+    const config = await readConfig();
+    const { permitted, missing } = await customAccess(config);
+    const unqork = await granted([Access.unqork]);
+    let page: Access.AccessState['page'] = null;
+    try {
+      const url = new URL(href!);
+      const served = ['https:', 'http:'].includes(url.protocol) && (Access.onUnqork(url.hostname) || config.groups.some(group => group.domains.some(domain => domain.hostname === url.hostname)));
+      if (served) {
+        const origin = Access.originFor(url.href);
+        page = { origin, host:url.hostname, granted:origin === Access.unqork ? unqork : permitted.includes(origin) || await granted([origin]) };
       }
-    }
-    // The floating menu that asked learns through its page.
-    if (tabId !== undefined) await api.tabs.sendMessage(tabId, { type:'access.changed', kind }, { frameId:0 }).catch(() => {});
+    } catch { /* No page, or not a web page. */ }
+    return {
+      unqork,
+      domains:[...permitted.map(origin => ({ origin, granted:true })), ...missing.map(origin => ({ origin, granted:false }))].sort((a, b) => a.origin.localeCompare(b.origin)),
+      page
+    };
   }
+
+  // Turns on the option a grant was asked for, once the browser holds Unqork sites. A Firefox toolbar popup has
+  // closed by the time its prompt is answered, and the prompt window closes itself, so the background does it.
+  const intentsKey = 'access.intents';
+  const intentLife = 60e3;
+  async function afterGrant(then?: Access.AfterGrant) {
+    if (!then || !await granted([Access.unqork])) return;
+    await serial(() => api.storage.local.set({ [then === 'detach' ? DevOverlay.key : SseDebugger.key]:true }));
+  }
+  async function finishIntents() {
+    const stored = ((await api.storage.session.get(intentsKey))[intentsKey] || []) as { then: Access.AfterGrant; at: number }[];
+    if (!stored.length) return;
+    await api.storage.session.remove(intentsKey);
+    for (const intent of stored) if (Date.now() - intent.at < intentLife) await afterGrant(intent.then);
+  }
+  // Badges on custom domains just granted show in their open tabs at once.
+  async function injectBadges() {
+    const { permitted } = await customAccess(await readConfig());
+    if (permitted.length) for (const tab of await api.tabs.query({ url:permitted })) {
+      if (tab.id !== undefined) api.scripting.executeScript({ target:{ tabId:tab.id }, files:['/content-scripts/environment-badge.js'] }).catch(() => {});
+    }
+  }
+  // Where Chrome can show it (133 and later), a tab on a site Unqlock lacks access to gets Chrome's own request in
+  // the toolbar, so access can be allowed before the popup is ever opened. Chrome shows a request only on pages
+  // matching its pattern, and drops it once the access is granted or the tab leaves the site.
+  type HostRequests = { addHostAccessRequest?: (request: { tabId: number; pattern: string }) => Promise<void>; removeHostAccessRequest?: (request: { tabId: number; pattern: string }) => Promise<void> };
+  const hostRequests = api.permissions as unknown as HostRequests;
+  async function requestHosts(tabId?: number) {
+    if (!hostRequests.addHostAccessRequest) return;
+    const { missing } = await customAccess(await readConfig());
+    const patterns = [...(await granted([Access.unqork]) ? [] : [Access.unqork]), ...missing];
+    const tabs = tabId === undefined ? (await api.tabs.query({})).map(tab => tab.id) : [tabId];
+    for (const id of tabs) {
+      if (id === undefined) continue;
+      for (const pattern of patterns) await hostRequests.addHostAccessRequest({ tabId:id, pattern }).catch(() => {});
+    }
+  }
+  // Every extension page that shows access hears of a change at once: popups, floating menus, the prompt window and
+  // the debugger window. No page listening is not an error.
+  const accessChanged = () => api.runtime.sendMessage({ type:'access.changed' }).catch(() => {});
   api.tabs.onRemoved.addListener(tabId => api.storage.session.remove(sourceKey(tabId)).catch(() => {}));
   // A tab that loads another page no longer holds the page its badge reported, so a site it moves on to cannot
   // frame the menu as if it were that page. The badge reports again when the menu next opens there.
-  api.tabs.onUpdated?.addListener((tabId, change) => { if (change.status === 'loading') api.storage.session.remove(sourceKey(tabId)).catch(() => {}); });
+  api.tabs.onUpdated?.addListener((tabId, change) => {
+    if (change.status === 'loading') api.storage.session.remove(sourceKey(tabId)).catch(() => {});
+    if (change.status === 'complete') requestHosts(tabId).catch(() => {});
+  });
   // One debugger window per builder tab: a second click focuses it and moves it to the tab's module. Window IDs by tab live in session storage.
   const debuggerWindows = 'sse.windows';
   // It opens maximized. A browser that refuses a maximized popup gets the screen's work area the page reported.
@@ -185,41 +227,61 @@ export default defineBackground(() => {
   });
   api.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type === 'prompt.open') {
-      // Debug tools open theirs through debug.permission, which resolves and checks the page first.
       if (!fromPage(sender, '/popup.html') || !(promptKinds as readonly unknown[]).includes(message.kind)) return;
-      // A floating menu names its own tab, to be told when access is granted.
+      const then = (Access.afterGrants as readonly unknown[]).includes(message.then) ? message.then as Access.AfterGrant : undefined;
+      // A floating menu's page is its own tab, as the browser reports it.
       const tabId = sender.frameId ? sender.tab?.id : undefined;
+      if (message.kind === 'page' && tabId === undefined) return;
       return reply(respond, (async () => {
-        if (message.kind !== 'import') {
-          const origins = await accessOrigins(message.kind);
-          if (!origins.length || await api.permissions.contains({ origins })) return { ok:true, granted:true };
+        if (message.kind !== 'import' && await granted(await accessOrigins(message.kind, tabId))) {
+          await afterGrant(then);
+          return { ok:true, granted:true };
         }
-        await openPrompt(message.kind, tabId);
+        await openPrompt(message.kind, tabId, then);
         return { ok:true, granted:false };
       })());
     }
+    // What access Unqlock holds, for every extension page that shows it. A floating menu's page is its own tab.
+    if (message?.type === 'access.state') {
+      if (!fromPage(sender, '/popup.html') && !fromPage(sender, Access.page) && !fromPage(sender, SseDebugger.page)) return;
+      return reply(respond, (async () => {
+        const href = sender.frameId && sender.tab?.id !== undefined ? await resolveSource(sender.tab.id).catch(() => undefined) : message.url;
+        return { ok:true, ...await accessState(typeof href === 'string' ? href : undefined) };
+      })());
+    }
+    if (message?.type === 'access.intent') {
+      if (!fromPage(sender, '/popup.html') || !(Access.afterGrants as readonly unknown[]).includes(message.then)) return;
+      return reply(respond, serial(async () => {
+        const stored = ((await api.storage.session.get(intentsKey))[intentsKey] || []) as unknown[];
+        await api.storage.session.set({ [intentsKey]:[...stored, { then:message.then, at:Date.now() }] });
+        return { ok:true };
+      }));
+    }
+    // Removes a custom domain's access, from Site access. Unqork sites is the manifest's own and stays.
+    if (message?.type === 'access.remove') {
+      if (!fromPage(sender, '/popup.html') || typeof message.origin !== 'string' || message.origin === Access.unqork) return;
+      return reply(respond, (async () => {
+        const { permitted } = await customAccess(await readConfig());
+        if (!permitted.includes(message.origin)) throw new Error('Unqlock has no access to that domain.');
+        await api.permissions.remove({ origins:[message.origin] });
+        return { ok:true };
+      })());
+    }
     // Detach dev overlay and the Unqlock SSE debugger are read and changed here, since a floating menu
-    // frame may have no permissions API. They share one unqork.io grant. The prompt window sets them too, when it
-    // imports a file holding Debug tools.
+    // frame may have no permissions API. Both need Unqork sites, which the manifest holds but a browser may
+    // withhold. The prompt window sets them too, when it imports a file holding Debug tools.
     if (message?.type === 'devOverlay.state' || message?.type === 'devOverlay.set') {
       if (!fromPage(sender, '/popup.html') && !fromPage(sender, Access.page)) return;
       const key = message.option === 'debugger' ? SseDebugger.key : DevOverlay.key;
-      const other = key === DevOverlay.key ? SseDebugger.key : DevOverlay.key;
       return reply(respond, serial(async () => {
-        const granted = await api.permissions.contains({ origins:DevOverlay.matches });
+        const allowed = await granted(DevOverlay.matches);
         if (message.type === 'devOverlay.set') {
-          if (message.on === true) {
-            // Turning on needs the access first; the popup asks for it, directly or in the prompt window.
-            if (!granted) return { ok:true, on:false, needsAccess:true };
-            await api.storage.local.set({ [key]:true });
-          } else {
-            await api.storage.local.set({ [key]:false });
-            // Gives the access back once neither option needs it, so nothing more runs on Unqork pages.
-            if ((await api.storage.local.get(other))[other] !== true) await api.permissions.remove({ origins:DevOverlay.matches }).catch(() => false);
-          }
+          // Turning on needs the access; the popup asks for it, directly or in the prompt window.
+          if (message.on === true && !allowed) return { ok:true, on:false, needsAccess:true };
+          await api.storage.local.set({ [key]:message.on === true });
         }
         const on = (await api.storage.local.get(key))[key] === true;
-        return { ok:true, on:on && await api.permissions.contains({ origins:DevOverlay.matches }) };
+        return { ok:true, on:on && allowed };
       }));
     }
     // Open in Unqlock debugger, from the button on Unqork's dev overlay in a builder tab.
@@ -238,13 +300,13 @@ export default defineBackground(() => {
       return reply(respond, (async () => {
         if (message.type === 'prompt.describe') {
           const origins = await accessOrigins(message.kind, tabId);
-          const host = message.kind === 'debug' ? new URL(origins[0].slice(0, -2)).hostname : undefined;
+          const host = message.kind === 'page' ? Access.originLabel(origins[0]) : undefined;
           return { ok:true, origins, host };
         }
         // Only a grant the browser holds finishes the request.
-        const missing = message.kind === 'badges' ? (await accessOrigins('badges')).length > 0 : !await api.permissions.contains({ origins:await accessOrigins(message.kind, tabId) });
+        const missing = message.kind === 'domains' ? (await accessOrigins('domains')).length > 0 : !await granted(await accessOrigins(message.kind, tabId));
         if (missing) throw new Error('Site access was not granted.');
-        await afterGrant(message.kind, tabId);
+        await afterGrant((Access.afterGrants as readonly unknown[]).includes(message.then) ? message.then : undefined);
         return { ok:true };
       })());
     }
@@ -255,7 +317,7 @@ export default defineBackground(() => {
         return { ok:true };
       })());
     }
-    if (['floating.target', 'debug.access', 'debug.permission', 'debug.execute'].includes(message?.type)) {
+    if (['floating.target', 'debug.execute'].includes(message?.type)) {
       // Only the floating menu's frame asks: its tab is the page it acts on, as the browser reports it.
       if (!fromPage(sender, '/popup.html') || !sender.frameId) return;
       const tabId = sender.tab?.id;
@@ -264,12 +326,6 @@ export default defineBackground(() => {
         const { href, config } = await configuredPage(tabId);
         const tab = { id:tabId, url:href };
         if (message.type === 'floating.target') return { ok:true, tab };
-        if (message.type === 'debug.access') return { ok:true, granted:await debugAccess(tab) };
-        if (message.type === 'debug.permission') {
-          if (await debugAccess(tab)) return { ok:true, granted:true };
-          await openPrompt('debug', tabId);
-          return { ok:true, granted:false };
-        }
         const request: QuickRequest | undefined = message.request;
         if (!request || request.url !== href) throw new Error('Page changed. Reopen Debug tools and try again.');
         const current = Environment.detect(href, config);
@@ -332,10 +388,17 @@ export default defineBackground(() => {
   // Persistent registrations survive reloads. Reconcile on grants, revocations and startup.
   const sync = () => serial(async () => syncScripts(await readConfig())).catch(() => {});
   const syncDevOverlay = (turnedOn?: 'detach' | 'debugger') => serial(() => syncOverlay(turnedOn)).catch(() => {});
-  // The dev overlay's scripts follow their unqork.io grant too.
-  api.permissions.onAdded.addListener(() => { sync(); syncDevOverlay(); });
-  api.permissions.onRemoved.addListener(() => { sync(); syncDevOverlay(); });
-  api.runtime.onStartup.addListener(() => { sync(); syncDevOverlay(); showBadge(); });
+  // The dev overlay's scripts follow Unqork sites too. Grants made anywhere, in the browser's settings included,
+  // finish what they were asked for and reach every open page.
+  const changed = async (added: boolean) => {
+    await Promise.all([sync(), syncDevOverlay()]);
+    if (added) await Promise.all([finishIntents(), injectBadges()]).catch(() => {});
+    requestHosts().catch(() => {});
+    accessChanged();
+  };
+  api.permissions.onAdded.addListener(() => { changed(true); });
+  api.permissions.onRemoved.addListener(() => { changed(false); });
+  api.runtime.onStartup.addListener(() => { sync(); syncDevOverlay(); showBadge(); requestHosts().catch(() => {}); });
   api.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || (!changes[DevOverlay.key] && !changes[SseDebugger.key])) return;
     syncDevOverlay(changes[DevOverlay.key]?.newValue === true ? 'detach' : changes[SseDebugger.key]?.newValue === true ? 'debugger' : undefined);
@@ -344,6 +407,7 @@ export default defineBackground(() => {
     installed(reason, previousVersion);
     sync();
     syncDevOverlay();
+    requestHosts().catch(() => {});
     // Existing Unqork tabs are discovered on installation, without reading page contents.
     api.tabs.query({ url:'https://*.unqork.io/*' }).then(tabs => {
       for (const tab of tabs) {

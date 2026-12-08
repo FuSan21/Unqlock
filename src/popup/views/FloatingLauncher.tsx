@@ -52,7 +52,7 @@ export function FloatingLauncher() {
   const cornerReason = reason || (floating.mode === 'draggable' ? 'Choose Fixed to pick a corner.' : '');
 
   return (
-    <Page id="launcher-page">
+    <Page id="launcher-page" access="note">
       <form id="launcher-form" onSubmit={event => event.preventDefault()}>
         <fieldset id="launcher-fields" disabled={disabled}>
           <Toggle name="enabled" label="Show floating launcher" checked={floating.enabled} onChange={enabled => saveFloating({ ...floating, enabled })} />

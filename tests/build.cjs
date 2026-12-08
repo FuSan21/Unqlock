@@ -38,7 +38,10 @@ for (const [target, manifest] of [['chrome', chromeManifest], ['firefox', firefo
   // Detach dev overlay's scripts are registered by the background only while the option is on.
   assert(!script('dev-overlay.js') && !script('dev-overlay-guard.js'), 'Dev overlay scripts are not in the manifest');
   for (const file of ['dev-overlay.js', 'dev-overlay.css', 'dev-overlay-guard.js']) assert(archives[target]['content-scripts/' + file], `Missing ${file}`);
-  assert.equal(manifest.host_permissions, undefined);
+  // Unqork sites are held from install, the hosts the content scripts already match, so the browser asks nothing
+  // new; nothing beyond them is required, and custom domains stay optional.
+  assert.deepEqual(manifest.host_permissions, ['https://*.unqork.io/*']);
+  for (const entry of manifest.content_scripts) for (const match of entry.matches) assert.equal(match, 'https://*.unqork.io/*', 'Content scripts reach only Unqork sites');
   // The prompt window ships in both packages, and only the extension can open it.
   assert(archives[target]['prompt.html'], 'Missing prompt.html');
   assert(!manifest.web_accessible_resources.some(entry => entry.resources.includes('prompt.html')), 'prompt.html must not be web accessible');

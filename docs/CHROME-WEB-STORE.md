@@ -59,7 +59,7 @@ Appearance and panel controls support the modern Unqork Config builder on HTTPS 
 PRIVACY AND SAFETY
 Preferences, panel widths and saved hostname groups remain in browser-local storage. Automatic discovery records hostnames only, not paths, queries or module content. Settings exports go only to your clipboard or a file you save. Unqlock does not collect analytics or transmit page data to developer-operated servers.
 
-Debug tools use active-tab access from the toolbar. From the floating launcher, they request optional access to that hostname when enabled. Automatic badges on saved custom domains also require optional site access, and so do the Detach dev overlay and Unqlock SSE debugger options in Debug tools, which request access to unqork.io sites when turned on and give it back when both are off. Declining leaves other settings usable.
+Unqlock runs only on Unqork's own sites (*.unqork.io), granted at install, and on custom domains you choose to allow one by one under Site access. If your browser holds access back, Unqlock shows what is missing and asks only when you choose Allow; declining leaves every setting editable.
 
 Logged data may contain sensitive information. Property edits affect in-memory data; executed components may save data or call external integrations. Environment-switch links preserve the URL path, query and fragment. Production safeguards apply to Unqlock actions, not the application’s own controls.
 

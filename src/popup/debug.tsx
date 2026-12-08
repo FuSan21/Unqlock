@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { send } from '@/lib/messages';
 import * as Environment from '@/lib/environment';
 import { runQuickAction, type QuickRequest, type QuickResult } from '@/lib/quick-actions';
-import { promptWindow, useAccessChanged } from './access';
+import { useAccess } from './access';
 import { usePages } from './pages';
 import { embedded, getTargetTab, type TargetTab } from './runtime';
 import { useStorageChange } from './storage';
@@ -18,19 +18,18 @@ interface Pending { request: QuickRequest; button: HTMLElement; feedback: Feedba
 interface Debug {
   form: DebugForm;
   setForm: (patch: Partial<DebugForm>) => void;
-  // Set while the active tab and site access are checked, or an action runs.
+  // Set while the active tab is checked, or an action runs.
   controlsDisabled: boolean;
   busy: boolean;
   status: string;
-  // The origin to request when Debug tools need one-time site access.
-  accessOrigin: string | null;
-  accessPending: boolean;
   // Why Data and Execute are unavailable on this page.
   productionReason: string;
+  // Why every action is unavailable: a floating menu on a page Unqlock has no access to. The toolbar popup acts
+  // through the click that opened it (activeTab), so it never needs this.
+  accessReason: string;
   feedback: Record<FeedbackId, Feedback>;
   pending: Pending | null;
   checkPage: () => Promise<void>;
-  requestAccess: () => Promise<void>;
   run: (action: QuickRequest['action'], button: HTMLElement, feedback: FeedbackId) => void;
   confirm: () => void;
   cancel: (focus?: boolean) => void;
@@ -53,8 +52,8 @@ export function DebugProvider({ children }: { children: ReactNode }) {
   const [controlsDisabled, setControlsDisabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  const [accessOrigin, setAccessOrigin] = useState<string | null>(null);
-  const [accessPending, setAccessPending] = useState(false);
+  const access = useAccess();
+  const accessReason = embedded() ? access.reason : '';
   const [environment, setEnvironment] = useState<{ current: Environment.Detected; settings: Environment.EnvironmentSettings } | null>(null);
   const [feedback, setFeedback] = useState<Record<FeedbackId, Feedback>>({ inspect:{ text:'' }, data:{ text:'' }, execute:{ text:'' }, home:{ text:'' } });
   const [pending, setPending] = useState<Pending | null>(null);
@@ -80,21 +79,7 @@ export function DebugProvider({ children }: { children: ReactNode }) {
     if (focus) button?.focus();
   }, []);
 
-  const pageOrigin = () => new URL(target.current!.url).origin + '/*';
-
-  async function hasPageAccess() {
-    // The toolbar spends an activeTab grant on click; an embedded menu has no gesture to spend.
-    if (!embedded()) return true;
-    return (await send({ type:'debug.access' }, 'Could not check site access.')).granted === true;
-  }
-
-  function enableControls(value = environment) {
-    setAccessOrigin(null);
-    setControlsDisabled(false);
-    describe(value);
-  }
-
-  // Resolves the target tab, its environment and whether this popup may run scripts there.
+  // Resolves the target tab and its environment.
   async function prepare() {
     target.current = undefined;
     const tab = await getTargetTab();
@@ -103,43 +88,21 @@ export function DebugProvider({ children }: { children: ReactNode }) {
     const settings = Environment.settings((await api.storage.local.get('environment')).environment);
     const value = { current:Environment.detect(tab.url, settings), settings };
     setEnvironment(value);
-    return { granted:await hasPageAccess(), value };
+    return value;
   }
 
   async function checkPage() {
     if (busyRef.current) return;
     cancel();
     setControlsDisabled(true);
-    setAccessOrigin(null);
     setStatus('Checking active tab…');
     try {
-      const { granted, value } = await prepare();
-      if (granted) enableControls(value);
-      else {
-        setAccessOrigin(pageOrigin());
-        setStatus((value.current.label || 'UNKNOWN') + ' · Debug tools need one-time access to this site.');
-      }
+      const value = await prepare();
+      setControlsDisabled(false);
+      describe(value);
     } catch {
       setStatus('Open Unqork, then open Unqlock from the browser toolbar.');
     }
-  }
-
-  async function requestAccess() {
-    if (!target.current) return;
-    setAccessPending(true);
-    try {
-      if (promptWindow()) {
-        const result = await send({ type:'debug.permission' }, 'Could not open the site access window.');
-        if (result.granted) enableControls();
-        else setStatus('Allow site access in the Unqlock window, then continue here.');
-        return;
-      }
-      // Call directly from the gesture, before awaits (required by Firefox).
-      const granted = await api.permissions.request({ origins:[pageOrigin()] });
-      if (granted) enableControls();
-      else setStatus('Site access was not granted. Open Unqlock from the browser toolbar to use debug tools once.');
-    } catch (error) { setStatus('Could not request site access: ' + ((error as Error).message || 'open Unqlock from the browser toolbar instead.')); }
-    finally { setAccessPending(false); }
   }
 
   async function execute(request: QuickRequest, button: HTMLElement, id: FeedbackId) {
@@ -205,14 +168,15 @@ export function DebugProvider({ children }: { children: ReactNode }) {
     if (value && !busyRef.current) execute(value.request, value.button, value.feedback);
   }
 
-  // Home runs the log directly when it can, and otherwise hands over to Debug tools to explain or request access.
+  // Home runs the log directly when it can, and otherwise hands over to Debug tools to explain why not. Missing
+  // site access never gets here: the button asks for it instead.
   async function logFromHome(button: HTMLElement) {
     if (busyRef.current) return;
     // Busy from the first click, so a second click while the tab is checked does not log twice.
     busyRef.current = true;
     say('home', 'Checking active tab…');
     let ready = false;
-    try { ready = (await prepare()).granted; } catch { /* Debug tools explains unsupported pages. */ }
+    try { await prepare(); ready = true; } catch { /* Debug tools explains unsupported pages. */ }
     busyRef.current = false;
     if (!ready) {
       say('home', '');
@@ -236,21 +200,13 @@ export function DebugProvider({ children }: { children: ReactNode }) {
       const settings = Environment.settings(changes.environment.newValue);
       const value = { current:Environment.detect(target.current.url, settings), settings };
       setEnvironment(value);
-      // While access is still needed, the status keeps saying so.
-      if (!accessOrigin) describe(value);
+      describe(value);
     } catch { setControlsDisabled(true); }
   });
 
-  // Access granted in the prompt window enables the controls here.
-  useAccessChanged(async () => {
-    if (!target.current || busyRef.current) return;
-    try { if (await hasPageAccess()) enableControls(); }
-    catch { setStatus('Reopen Debug tools to check site access.'); }
-  });
-
   const value: Debug = {
-    form, setForm, controlsDisabled, busy, status, accessOrigin, accessPending, productionReason, feedback, pending,
-    checkPage, requestAccess, run, confirm, cancel, logFromHome
+    form, setForm, controlsDisabled, busy, status, productionReason, accessReason, feedback, pending,
+    checkPage, run, confirm, cancel, logFromHome
   };
   return <DebugContext.Provider value={value}>{children}</DebugContext.Provider>;
 }

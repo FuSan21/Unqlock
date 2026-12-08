@@ -1,3 +1,11 @@
+## New in 1.10.0
+
+- **Site access, in one place:** Unqlock now works on Unqork's own sites from install, without asking each feature for access, and on a custom domain only once you allow it. If your browser holds access back, the home menu says so, pages that depend on it show **No access**, and controls that need it explain why and ask when clicked. Changes made in the browser's own settings show at once. The new **Site access** page lists every site with what the browser allows.
+- **Collapse all containers:** a **Collapse all** button beside the canvas search collapses every container in the module, or expands them all again. **Containers when a module opens**, in **Canvas layout**, can open every module with its containers **All collapsed** or **All expanded**.
+- **Setting explanations:** rest the pointer on a setting for a second, or reach it with the keyboard, to see what it does. The explanations replace most of the notes under the controls.
+- **Service logs in the SSE debugger:** a run's new **Service log** view shows every module, API module and service it called as a tree on one time axis, with each call's own time, failures and bodies. **Service logs**, beside **Run**, searches Unqork's service logs by module, service, time, response and values. **Edit** beside the module ID runs another module from the same tab, and the details panel and name columns can be resized.
+- **Debug tools in exports:** **Import & export** now carries **Debug tools**: its dev overlay options and the SSE debugger window's widths and switches.
+
 ## New in 1.9.2
 
 - **Restored saves in History:** a save made by restoring an earlier one now shows a blue history badge after its name in a module's **History**. Hover it to see which save it came from, and a guide in the list connects the two. **Restored saves**, under the **History** card in **Builder panels**, is **On hover** by default; **Always** draws every guide at once.

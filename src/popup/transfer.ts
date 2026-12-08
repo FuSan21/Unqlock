@@ -46,8 +46,8 @@ export async function importSections(parsed: Transfer.Parsed, chosen: Transfer.S
   // Turning Keep past runs off deletes the runs it kept, as its switch does; open debugger windows follow.
   if (update[SseDebugger.keepRunsKey] === false) clearRuns(localStorage);
   if (debuggerWindow) SseDebugger.writeWindowPrefs(localStorage, debuggerWindow);
-  // The background saves these two only once the browser holds access to Unqork's builders, and gives the access
-  // back when both are off. An option the file turns on without that access is named, to turn on in Debug tools.
+  // The background turns these two on only while the browser grants Unqork sites, which it may withhold. An option
+  // the file turns on without that access is named, to turn on in Debug tools once it is allowed.
   const needsAccess: string[] = [];
   if (overlay) {
     for (const option of ['detach', 'debugger'] as const) {
@@ -58,8 +58,8 @@ export async function importSections(parsed: Transfer.Parsed, chosen: Transfer.S
   return { update, names:chosen.map(id => Transfer.sections[id]).join(', '), missingOrigins:saved?.missingOrigins ?? null, needsAccess };
 }
 
-// The note after an import that left an option off for want of access.
+// The note after an import that left an option off because the browser withholds Unqork sites.
 export function accessNote(needsAccess: string[]) {
   if (!needsAccess.length) return '';
-  return ' Turn on ' + needsAccess.join(' and ') + ' in Debug tools to allow access to Unqork.';
+  return ' ' + needsAccess.join(' and ') + ' stayed off: allow Unqork sites in Site access, then turn ' + (needsAccess.length > 1 ? 'them' : 'it') + ' on in Debug tools.';
 }

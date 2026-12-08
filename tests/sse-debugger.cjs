@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { extensionId: readExtensionId, extensionWith, launchChrome } = require('./browser.cjs');
+const { extensionId: readExtensionId, launchChrome } = require('./browser.cjs');
 // The Unqlock SSE debugger end to end in Chrome: the Debug tools switch, the button on the dev overlay
 // fixture, the window it opens, and runs against a stand-in for Unqork's execute endpoint.
 const html = fs.readFileSync(path.join(__dirname, 'fixtures/dev-overlay.html'), 'utf8');
@@ -50,10 +50,8 @@ const serviceLogs = [
 ];
 
 (async () => {
-  // Turning the option on requests unqork.io access through a prompt automation cannot accept, so this copy
-  // of the extension holds that access already and the request resolves without one.
-  const extensionPath = extensionWith('sse', ['https://*.unqork.io/*']);
-  const context = await launchChrome('sse', { extension:extensionPath, viewport:{ width:1280, height:800 } });
+  // The shipped manifest holds Unqork sites, so the option turns on without a prompt.
+  const context = await launchChrome('sse', { viewport:{ width:1280, height:800 } });
   try {
     const errors = [];
     context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
@@ -242,6 +240,22 @@ const serviceLogs = [
     await replaced.waitForLoadState('domcontentloaded');
     assert.match(replaced.url(), /\/sse\.html\?tab=\d+$/);
     assert.equal(await page.evaluate(() => window.nativeExecutes), 0, 'Unqork’s own handler did not run');
+    await replaced.locator('h1', { hasText:'Dev overlay fixture' }).waitFor({ timeout:5000 });
+
+    // Chrome's site access set to On click withholds Unqork sites: the open window and the popup show it at once,
+    // and both recover by themselves when it is allowed again.
+    const settings = await context.newPage();
+    await settings.goto('chrome://extensions');
+    const hostAccess = value => settings.evaluate(([id, hostAccess]) => new Promise(resolve => chrome.developerPrivate.updateExtensionConfiguration({ extensionId:id, hostAccess }, resolve)), [extensionId, value]);
+    await hostAccess('ON_CLICK');
+    await replaced.locator('.state[role="alert"]', { hasText:'holding back Unqlock’s access to Unqork sites' }).waitFor({ timeout:5000 });
+    await extension.waitForFunction(() => document.querySelector('input[name="sse-debugger"]')?.closest('.has-reason'), null, { timeout:5000 });
+    await hostAccess('ON_ALL_SITES');
+    await replaced.locator('.state[role="alert"]').waitFor({ state:'detached', timeout:5000 });
+    await replaced.locator('h1', { hasText:'Dev overlay fixture' }).waitFor({ timeout:5000 });
+    await extension.waitForFunction(() => !document.querySelector('input[name="sse-debugger"]')?.closest('.has-reason'), null, { timeout:5000 });
+    assert.equal(await option.isChecked(), true, 'The option is kept while access is withheld');
+    await settings.close();
     // Off again: the overlay returns and Server-Side Execute is Unqork's.
     await replace.click();
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-unqlock-sse-replace'), null, { timeout:5000 });
@@ -255,7 +269,7 @@ const serviceLogs = [
     await extension.waitForFunction(() => chrome.storage.local.get('sseDebugger').then(result => result.sseDebugger === false), null, { timeout:5000 });
     await button.waitFor({ state:'detached', timeout:5000 });
     assert.deepEqual(errors, []);
-    console.log('PASS: Unqlock SSE debugger switch, its button on the dev overlay, one window per tab, runs with Unqork’s headers and body, steps and inspector, Slow, a failed run, Rerun, In values, Hide setup values, Stop, the Service log view and Service logs search, Use instead of Unqork’s debugger, and removal (Chrome extension).');
+    console.log('PASS: Unqlock SSE debugger switch, its button on the dev overlay, one window per tab, runs with Unqork’s headers and body, steps and inspector, Slow, a failed run, Rerun, In values, Hide setup values, Stop, the Service log view and Service logs search, Use instead of Unqork’s debugger, recovery from site access withheld in Chrome’s settings, and removal (Chrome extension).');
   } finally {
     await context.close();
   }

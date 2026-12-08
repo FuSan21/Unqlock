@@ -34,7 +34,7 @@ const { exitWebExt } = require('./browser.cjs');
     const manifest = JSON.parse(fs.readFileSync(path.join(sourceDir,'manifest.json')));
     // Test-only host access; the shipped manifest is unchanged.
     for (const entry of manifest.content_scripts) entry.matches.push('http://127.0.0.1/*');
-    manifest.host_permissions = ['http://127.0.0.1/*'];
+    manifest.host_permissions = [...manifest.host_permissions, 'http://127.0.0.1/*'];
     manifest.background.scripts.push('bridge-check.js');
     fs.writeFileSync(path.join(sourceDir,'manifest.json'),JSON.stringify(manifest));
     fs.writeFileSync(path.join(sourceDir,'bridge-check.js'), `

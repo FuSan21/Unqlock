@@ -7,7 +7,7 @@ import * as Notes from '@/lib/whats-new';
 import { apiNames, byId, click, memoryStorage, press, query, renderPopup, settle } from './harness';
 
 const project = resolve(__dirname, '../..');
-const pages = ['style-page', 'layout-page', 'panels-page', 'quick-page', 'environment-page', 'launcher-page', 'transfer-page'];
+const pages = ['style-page', 'layout-page', 'panels-page', 'quick-page', 'environment-page', 'launcher-page', 'transfer-page', 'access-page'];
 
 test('Release notes run newest first, cover the package version and match RELEASE-NOTES.md', () => {
   const versions = Notes.releases.map(release => release.version);

@@ -1,27 +1,33 @@
 import { expect, test, vi } from 'vitest';
 import { apiNames, byId, click, press, query, renderPopup, settle, type, type ApiName } from './harness';
 
-// Toolbar popups run actions directly; the floating menu goes through the background and needs site
-// access first.
+// Toolbar popups run actions directly, under activeTab; the floating menu goes through the background and needs
+// the page's site access first, which its controls ask for.
 const cases: [ApiName, boolean][] = [['chrome', false], ['chrome', true], ['browser', false], ['browser', true]];
+
+type Listener = (message: { type?: string }) => void;
 
 test.each(cases)('home logging, site access, confirmation and tabs (%s, embedded %s)', async (apiName, embedded) => {
   let calls = 0;
-  const api: Record<string, unknown> & { permissions?: { request: (options: { origins: string[] }) => Promise<boolean> } } = {
+  let granted = !embedded;
+  const listeners: Listener[] = [];
+  const prompts: unknown[] = [];
+  const api = {
     storage:{ local:{ get:async () => ({}), set:async () => {} } },
     tabs:{ query:async () => [{ id:7, url:'https://example.test/app' }] },
-    runtime:{ getManifest:() => ({ version:'1.0.0' }), sendMessage:async (message: { type: string; request?: { url: string } }) => {
-      if (message.type === 'debug.execute') {
-        calls++;
-        expect(message.request!.url).toBe('https://example.test/app');
-        return { ok:true, result:{ ok:true, message:'Done' } };
-      }
-      if (message.type === 'debug.access') return { ok:true, granted:false };
-      if (message.type === 'debug.permission') return { ok:true, granted:false };
-      if (message.type === 'environment.read') return { ok:true, config:{}, missingOrigins:[] };
-      expect(message.type).toBe('floating.target');
-      return { ok:true, tab:{ id:7, url:'https://example.test/app' } };
-    } },
+    runtime:{ getManifest:() => ({ version:'1.0.0' }), onMessage:{ addListener:(fn: Listener) => { listeners.push(fn); }, removeListener:() => {} },
+      sendMessage:async (message: { type: string; kind?: string; request?: { url: string } }) => {
+        if (message.type === 'debug.execute') {
+          calls++;
+          expect(message.request!.url).toBe('https://example.test/app');
+          return { ok:true, result:{ ok:true, message:'Done' } };
+        }
+        if (message.type === 'access.state') return { ok:true, unqork:true, domains:[], page:{ origin:'*://example.test/*', host:'example.test', granted } };
+        if (message.type === 'prompt.open') { prompts.push(message); return { ok:true }; }
+        if (message.type === 'environment.read') return { ok:true, config:{}, missingOrigins:[] };
+        expect(message.type).toBe('floating.target');
+        return { ok:true, tab:{ id:7, url:'https://example.test/app' } };
+      } },
     scripting:{ executeScript:async (injection: { world: string; target: { tabId: number }; args: { url: string }[] }) => {
       calls++;
       expect(injection.world).toBe('MAIN');
@@ -33,49 +39,49 @@ test.each(cases)('home logging, site access, confirmation and tabs (%s, embedded
   await renderPopup(apiName, api, { url:'https://extension.test/popup.html', embedded });
   expect(byId('environment-summary').textContent).toMatch(/UNKNOWN · example\.test/);
   if (embedded) expect(byId('floating-close').hidden).toBe(false);
-
-  // Home logs directly with access, and otherwise hands over to Debug tools.
   const homeLog = byId('home-log');
-  click(homeLog); await settle();
+
   if (embedded) {
-    expect(byId('quick-page').hidden).toBe(false);
-    expect(byId('home').hidden).toBe(true);
-    expect(document.activeElement?.id).toBe('quick-title');
+    // Without the page's access the home menu says so, and Log page data is unavailable with a tooltip; clicking
+    // it asks, here in the prompt window, since this frame has no permissions API.
+    expect(byId('access-summary').textContent).toBe('Unqlock needs access to example.test to work on this page.');
+    const wrapper = homeLog.closest<HTMLElement>('.has-reason.activates')!;
+    expect(wrapper.querySelector('[role="tooltip"]')!.textContent).toBe('Needs access to example.test. Click to allow.');
+    click(wrapper); await settle();
+    expect(prompts).toEqual([{ type:'prompt.open', kind:'page' }]);
     expect(calls).toBe(0);
-    press('Escape');
-    expect(byId('home').hidden).toBe(false);
-    expect(document.activeElement).toBe(homeLog);
+    expect(query('#access-notice [role="status"]').textContent).toBe('Allow access in the Unqlock window.');
+
+    // Debug tools shows the same in its header, and every action asks rather than runs.
+    click(query('[aria-controls="quick-page"]')); await settle();
+    expect(query('#quick-page .access-chip').textContent).toBe('No access to example.test');
+    const log = query('[data-quick-action="log"]');
+    expect(log.closest('.has-reason')).not.toBeNull();
+    press('Enter', log.closest('.activates')!); await settle();
+    expect(prompts).toHaveLength(2);
+
+    // The browser grants it in the window; the background's broadcast updates the open menu at once.
+    granted = true;
+    for (const listener of listeners) listener({ type:'access.changed' });
+    await settle();
+    expect(document.querySelector('#quick-page .access-chip')).toBeNull();
+    expect(log.closest('.has-reason')).toBeNull();
+    click(query('#quick-page .page-back')); await settle();
+    expect(document.getElementById('access-notice')).toBeNull();
+    expect(homeLog.closest('.has-reason')).toBeNull();
   } else {
-    expect(calls).toBe(1);
-    expect(byId('home-log-status').textContent).toBe('Done');
-    expect(byId('quick-page').hidden).toBe(true);
-    calls = 0;
+    expect(document.getElementById('access-notice')).toBeNull();
   }
+
+  // Home logs directly once the page can be reached.
+  click(homeLog); await settle();
+  expect(calls).toBe(1);
+  expect(byId('home-log-status').textContent).toBe('Done');
+  expect(byId('quick-page').hidden).toBe(true);
+  calls = 0;
 
   click(query('[aria-controls="quick-page"]')); await settle();
-  if (embedded) {
-    const access = byId<HTMLButtonElement>('quick-access');
-    const controls = byId<HTMLFieldSetElement>('quick-controls');
-    expect(access.hidden).toBe(false);
-    expect(controls.disabled).toBe(true);
-    click(access); await settle();
-    expect(byId('quick-status').textContent).toMatch(/Allow site access in the Unqlock window/);
-    expect(access.disabled).toBe(false);
-    api.permissions = { request:() => { throw new Error('Request failed'); } };
-    click(access); await settle();
-    expect(byId('quick-status').textContent).toMatch(/Request failed/);
-    expect(access.disabled).toBe(false);
-    api.permissions.request = async () => false;
-    click(access); await settle();
-    expect(controls.disabled).toBe(true);
-    api.permissions.request = async ({ origins }) => {
-      expect(origins[0]).toBe('https://example.test/*');
-      return true;
-    };
-    click(access); await settle();
-    expect(controls.disabled).toBe(false);
-    expect(access.hidden).toBe(true);
-  }
+  expect(byId<HTMLFieldSetElement>('quick-controls').disabled).toBe(false);
 
   // Data changes ask first; editing a value withdraws the question.
   expect(byId('panel-inspect').hidden).toBe(false);
@@ -115,125 +121,134 @@ test.each(cases)('home logging, site access, confirmation and tabs (%s, embedded
   }
 });
 
-// The background's side of Detach dev overlay, which owns the option and its access: a floating menu
-// frame in Firefox has no permissions API.
-function overlayBackground(state: { stored: Record<string, unknown>; granted: boolean; removed: number }) {
+// The background's side of Detach dev overlay: it saves the option, refusing to turn it on while the browser
+// withholds Unqork sites, and never gives that access back, since the manifest holds it.
+function overlayBackground(state: { stored: Record<string, unknown>; unqork: boolean }) {
   return (message: { type: string; on?: boolean }) => {
+    if (message.type === 'access.state') return { ok:true, unqork:state.unqork, domains:[], page:null };
     if (message.type === 'devOverlay.set') {
-      if (message.on && !state.granted) return { ok:true, on:false, needsAccess:true };
+      if (message.on && !state.unqork) return { ok:true, on:false, needsAccess:true };
       state.stored.devOverlayDetach = message.on;
-      if (!message.on) { state.granted = false; state.removed++; }
     }
-    return { ok:true, on:state.stored.devOverlayDetach === true && state.granted };
+    if (message.type.startsWith('devOverlay.')) return { ok:true, on:state.stored.devOverlayDetach === true && state.unqork };
+    return { ok:true, config:{}, missingOrigins:[] };
   };
 }
 
-test.each(apiNames)('Detach dev overlay asks for unqork.io access before saving, and gives it back when off (%s)', async apiName => {
-  const state = { stored:{} as Record<string, unknown>, granted:false, removed:0 };
+test.each(apiNames)('Detach dev overlay is a plain switch while Unqork sites are allowed (%s)', async apiName => {
+  const state = { stored:{} as Record<string, unknown>, unqork:true };
   const requests: string[][] = [];
-  const background = overlayBackground(state);
+  const removed: unknown[] = [];
   const api = {
     storage:{ local:{ get:async () => ({}), set:async () => {} } },
     tabs:{ query:async () => [{ id:7, url:'https://example.test/app' }] },
-    permissions:{ request:async ({ origins }: { origins: string[] }) => { requests.push(origins); return state.granted; } },
-    runtime:{ getManifest:() => ({ version:'1.0.0' }), sendMessage:async (message: { type: string; on?: boolean }) =>
-      message.type.startsWith('devOverlay.') ? background(message) : { ok:true, config:{}, missingOrigins:[] } },
+    permissions:{ request:async ({ origins }: { origins: string[] }) => { requests.push(origins); return true; }, remove:async (value: unknown) => { removed.push(value); return true; } },
+    runtime:{ getManifest:() => ({ version:'1.0.0' }), sendMessage:async (message: { type: string; on?: boolean }) => overlayBackground(state)(message) },
     scripting:{ executeScript:async () => [{ result:true }] }
   };
   await renderPopup(apiName, api);
   click(query('[aria-controls="quick-page"]')); await settle();
   const option = query<HTMLInputElement>('input[name="dev-overlay-detach"]');
   expect(option.checked).toBe(false);
-  expect(option.closest('fieldset')).toBeNull();
+  expect(option.closest('.has-reason')).toBeNull();
 
-  // Declining the prompt saves nothing and leaves the switch off.
-  click(option); await settle();
-  expect(requests).toEqual([['https://*.unqork.io/*']]);
-  expect(state.stored.devOverlayDetach).toBeUndefined();
-  expect(option.checked).toBe(false);
-  expect(byId('dev-overlay-status').textContent).toMatch(/not granted/);
-
-  state.granted = true;
   click(option); await settle();
   expect(state.stored.devOverlayDetach).toBe(true);
   expect(option.checked).toBe(true);
+  expect(byId('dev-overlay-status').textContent).toMatch(/^On\./);
 
+  // Off saves only: no prompt on the way in, and nothing given back on the way out.
   click(option); await settle();
   expect(state.stored.devOverlayDetach).toBe(false);
   expect(option.checked).toBe(false);
-  expect(state.removed).toBe(1);
+  expect(requests).toEqual([]);
+  expect(removed).toEqual([]);
 });
 
-test('Detach dev overlay shows off when its access was revoked', async () => {
-  const background = overlayBackground({ stored:{ devOverlayDetach:true }, granted:false, removed:0 });
+test.each(apiNames)('Detach dev overlay asks for Unqork sites while the browser withholds them, then turns on (%s)', async apiName => {
+  const state = { stored:{ devOverlayDetach:true } as Record<string, unknown>, unqork:false };
+  const requests: string[][] = [];
+  const messages: { type: string; then?: string }[] = [];
+  let allow = false;
   const api = {
     storage:{ local:{ get:async () => ({}), set:async () => {} } },
     tabs:{ query:async () => [{ id:7, url:'https://example.test/app' }] },
-    runtime:{ getManifest:() => ({ version:'1.0.0' }), sendMessage:async (message: { type: string; on?: boolean }) =>
-      message.type.startsWith('devOverlay.') ? background(message) : { ok:true, config:{}, missingOrigins:[] } },
+    permissions:{ request:async ({ origins }: { origins: string[] }) => { requests.push(origins); if (allow) state.unqork = true; return allow; } },
+    runtime:{ getManifest:() => ({ version:'1.0.0' }), sendMessage:async (message: { type: string; on?: boolean; then?: string }) => { messages.push(message); return overlayBackground(state)(message); } },
     scripting:{ executeScript:async () => [{ result:true }] }
   };
-  await renderPopup('chrome', api);
+  await renderPopup(apiName, api);
   click(query('[aria-controls="quick-page"]')); await settle();
-  expect(query<HTMLInputElement>('input[name="dev-overlay-detach"]').checked).toBe(false);
+  const option = query<HTMLInputElement>('input[name="dev-overlay-detach"]');
+  // Saved on, but it cannot run, so it shows off, unavailable with the reason.
+  expect(option.checked).toBe(false);
+  const wrapper = option.closest<HTMLElement>('.has-reason.activates')!;
+  expect(wrapper.querySelector('[role="tooltip"]')!.textContent).toBe('Needs access to Unqork sites. Click to allow.');
+
+  // Declining changes nothing.
+  click(wrapper); await settle();
+  expect(requests).toEqual([['https://*.unqork.io/*']]);
+  expect(option.checked).toBe(false);
+  expect(byId('dev-overlay-status').textContent).toBe('Access was not allowed, so it stays off.');
+
+  // Allowing it asks the same way, tells the background what it was for, and turns the option on.
+  allow = true;
+  click(wrapper); await settle();
+  expect(requests).toHaveLength(2);
+  expect(messages.filter(message => message.type === 'access.intent')).toEqual([{ type:'access.intent', then:'detach' }, { type:'access.intent', then:'detach' }]);
+  expect(option.checked).toBe(true);
+  expect(option.closest('.has-reason')).toBeNull();
+  expect(byId('dev-overlay-status').textContent).toMatch(/^On\./);
 });
 
-// The floating menu in Firefox: no permissions API in its frame, and storage reports a change even when a
-// saved value stays the same.
-test('in Firefox, the floating menu turns Detach dev overlay on in the prompt window, and off again', async () => {
-  const listeners: ((changes: object, area: string) => void)[] = [];
-  const state = { stored:{} as Record<string, unknown>, granted:false, removed:0 };
+// The floating menu in Firefox asks in the prompt window, which finishes the request: it saves the option once
+// the browser grants access, and the menu follows the broadcast and the storage change.
+test('in Firefox, the floating menu turns Detach dev overlay on in the prompt window', async () => {
+  const storage: ((changes: object, area: string) => void)[] = [];
+  const runtime: Listener[] = [];
+  const state = { stored:{} as Record<string, unknown>, unqork:false };
   const background = overlayBackground(state);
-  const messages: { type: string; kind?: string; on?: boolean }[] = [];
-  const changed = async () => { for (const listener of listeners) listener({ devOverlayDetach:{ newValue:state.stored.devOverlayDetach } }, 'local'); await settle(); };
+  const messages: { type: string; kind?: string; then?: string }[] = [];
   const api = {
-    storage:{ local:{ get:async () => ({}), set:async () => {} }, onChanged:{ addListener:(fn: typeof listeners[number]) => { listeners.push(fn); }, removeListener:() => {} } },
-    tabs:{ query:async () => [{ id:7, url:'https://example.test/app' }] },
-    runtime:{ getBrowserInfo:async () => ({ name:'Firefox' }), getManifest:() => ({ version:'1.0.0' }), sendMessage:async (message: { type: string; kind?: string; on?: boolean }) => {
-      messages.push(message);
-      if (message.type.startsWith('devOverlay.')) return background(message);
-      if (message.type === 'prompt.open') return { ok:true, granted:state.granted };
-      if (message.type === 'floating.target') return { ok:true, tab:{ id:7, url:'https://example.test/app' } };
-      if (message.type === 'debug.access') return { ok:true, granted:false };
-      return { ok:true, config:{}, missingOrigins:[] };
-    } },
+    storage:{ local:{ get:async () => ({}), set:async () => {} }, onChanged:{ addListener:(fn: typeof storage[number]) => { storage.push(fn); }, removeListener:() => {} } },
+    tabs:{ query:async () => [{ id:7, url:'https://org.unqork.io/app' }] },
+    permissions:{ request:async () => { throw new Error('Not from a frame'); } },
+    runtime:{ getBrowserInfo:async () => ({ name:'Firefox' }), getManifest:() => ({ version:'1.0.0' }),
+      onMessage:{ addListener:(fn: Listener) => { runtime.push(fn); }, removeListener:() => {} },
+      sendMessage:async (message: { type: string; kind?: string; on?: boolean }) => {
+        messages.push(message);
+        if (message.type === 'prompt.open') return { ok:true };
+        if (message.type === 'floating.target') return { ok:true, tab:{ id:7, url:'https://org.unqork.io/app' } };
+        return background(message);
+      } },
     scripting:{ executeScript:async () => [{ result:true }] }
   };
   await renderPopup('browser', api, { embedded:true });
   click(query('[aria-controls="quick-page"]')); await settle();
   const option = query<HTMLInputElement>('input[name="dev-overlay-detach"]');
-  click(option); await settle();
-  expect(messages.filter(message => message.type === 'prompt.open')).toEqual([{ type:'prompt.open', kind:'devOverlay' }]);
+  click(option.closest('.activates')!); await settle();
+  expect(messages.filter(message => message.type === 'prompt.open')).toEqual([{ type:'prompt.open', kind:'unqork', then:'detach' }]);
   expect(option.checked).toBe(false);
-  expect(byId('dev-overlay-status').textContent).toMatch(/Unqlock window/);
+  expect(byId('dev-overlay-status').textContent).toBe('Allow access in the Unqlock window.');
 
   // The window grants access and saves the option; the menu follows.
-  state.granted = true;
+  state.unqork = true;
   state.stored.devOverlayDetach = true;
-  await changed();
+  for (const listener of runtime) listener({ type:'access.changed' });
+  for (const listener of storage) listener({ devOverlayDetach:{ newValue:true } }, 'local');
+  await settle();
   expect(option.checked).toBe(true);
+  expect(option.closest('.has-reason')).toBeNull();
   expect(byId('dev-overlay-status').textContent).toMatch(/^On\./);
-  // A repeated change event for the same value keeps it on.
-  await changed();
-  expect(option.checked).toBe(true);
 
-  // Off works from the menu too, giving the access back through the background.
+  // Off from the menu saves only.
   click(option); await settle();
   expect(option.checked).toBe(false);
   expect(state.stored.devOverlayDetach).toBe(false);
-  expect(state.removed).toBe(1);
-  await changed();
-  expect(option.checked).toBe(false);
-
-  // On again with access already held, here because the other option keeps it, opens no window at all.
-  state.granted = true;
-  click(option); await settle();
   expect(messages.filter(message => message.type === 'prompt.open')).toHaveLength(1);
-  expect(option.checked).toBe(true);
 });
 
-// The Unqlock SSE debugger switch shares the background's messages with Detach, naming its option, and
-// keeps the shared unqork.io access while Detach still needs it.
+// The Unqlock SSE debugger switch shares the background's messages with Detach, naming its option.
 test.each(apiNames)('Unqlock SSE debugger turns on and off on its own, beside Detach dev overlay (%s)', async apiName => {
   const stored: Record<string, unknown> = { devOverlayDetach:true };
   // What the popup saves directly, such as Use instead of Unqork's debugger.
