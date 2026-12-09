@@ -151,12 +151,16 @@ export default defineContentScript({
     // Execute keep working as Unqork wrote them. Its debugger state is its own.
     if (isDetached()) {
       if (!inIde()) return;
-      // Firefox reads the opener's width and height as the content area and adds its frame, which runs the
-      // window past the work area; once loaded, a window that overflows fits itself to it.
+      // The background places this window as it places the debugger's: maximized, or full screen beside a
+      // full-screen builder, and restored if minimized. Where it cannot, the window fits itself to the work
+      // area, since Firefox reads the opener's width and height as the content area and adds its frame.
       const area = workArea();
-      if (outerWidth > area.width + 8 || outerHeight > area.height + 8) {
-        try { moveTo(area.left, area.top); resizeTo(area.width, area.height); } catch {}
-      }
+      const fit = () => {
+        if (outerWidth > area.width + 8 || outerHeight > area.height + 8) {
+          try { moveTo(area.left, area.top); resizeTo(area.width, area.height); } catch {}
+        }
+      };
+      send({ type:'devOverlay.detached', ...area }, 'Unqlock could not place the detached window.').then(reply => { if (!reply.placed) fit(); }, fit);
       // Unqork saves the overlay as minimized when it is detached; open it here, a few times at most.
       let expands = 0;
       watch(() => {
@@ -184,7 +188,10 @@ export default defineContentScript({
         const { left, top, width, height } = workArea();
         // The same name reuses an open popup, which moves to this module.
         const opened = window.open(location.href, detachedName, `popup,left=${left},top=${top},width=${width},height=${height}`);
-        if (!opened) return;
+        if (!opened) {
+          notice('The browser blocked the detached dev overlay window. Allow pop-ups for this site, then try again.');
+          return;
+        }
         opened.focus();
         popup = opened;
         minimize?.click();

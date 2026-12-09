@@ -107,7 +107,12 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
           return { id:++windowCount };
         },
         get:async id => { if (closedWindows.has(id) || !(id in windowStates || id > 50)) throw new Error('No window with id: ' + id); return { id, state:windowStates[id] || 'normal' }; },
-        update:async (id, options) => { if (closedWindows.has(id)) throw new Error('No window with id: ' + id); focused.push([id, options]); },
+        update:async (id, options) => {
+          if (closedWindows.has(id)) throw new Error('No window with id: ' + id);
+          if (options.state && options.state !== 'minimized' && refuseMaximized && windowStates[id] !== 'minimized') throw new Error('Invalid value for state');
+          if (options.width !== undefined && refuseBounds) throw new Error('Invalid value for bounds');
+          focused.push([id, options]);
+        },
         onRemoved:event('removed-window')
       }
     };
@@ -445,6 +450,48 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     debuggerOn = false;
     assert.equal((await send({ type:'sse.open' }, builder)).ok, false, 'Not while the option is off');
     debuggerOn = true;
+
+    // A detached dev overlay, opened by the builder page itself, asks once loaded for its window to be placed the
+    // same way: maximized, full screen beside a full-screen builder, the work area where a state is refused.
+    // Its opener tab (9) is in window 3.
+    const detached = { ...builder, tab:{ id:20, windowId:70, openerTabId:9 } };
+    overlayOn = false;
+    assert.equal((await send({ type:'devOverlay.detached', ...workArea }, detached)).ok, false, 'Not while Detach is off');
+    overlayOn = true;
+    assert.deepEqual({ ...await send({ type:'devOverlay.detached', ...workArea }, detached) }, { ok:true, placed:true });
+    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [70, { state:'maximized', focused:true }]);
+    // A later load, as Detach moves it to another module, only raises it, so a size the user chose is kept,
+    windowStates[70] = 'normal';
+    const placedBefore = focused.length;
+    assert.deepEqual({ ...await send({ type:'devOverlay.detached', ...workArea }, detached) }, { ok:true, placed:true });
+    assert.deepEqual(JSON.parse(JSON.stringify(focused.slice(placedBefore))), [[70, { focused:true }]]);
+    // and restores it when minimized.
+    windowStates[70] = 'minimized';
+    await send({ type:'devOverlay.detached', ...workArea }, detached);
+    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [70, { state:'maximized', focused:true }]);
+    // A closed window is forgotten, so a new one under the same ID would be placed again.
+    closedWindows.add(70);
+    events['removed-window'](70);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual([...session['devOverlay.windows']], []);
+    closedWindows.delete(70);
+    windowStates[70] = 'normal';
+    // Beside a full-screen builder it goes full screen.
+    windowStates[3] = 'fullscreen';
+    await send({ type:'devOverlay.detached', ...workArea }, { ...detached, tab:{ ...detached.tab, windowId:71 } });
+    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [71, { state:'fullscreen', focused:true }]);
+    windowStates[3] = 'normal';
+    // Where a state is refused, it covers the work area,
+    refuseMaximized = true;
+    await send({ type:'devOverlay.detached', ...workArea }, { ...detached, tab:{ ...detached.tab, windowId:72 } });
+    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [72, { ...workArea, focused:true }]);
+    // and where bounds are refused too, the page is told so and fits itself.
+    refuseBounds = true;
+    assert.deepEqual({ ...await send({ type:'devOverlay.detached', ...workArea }, { ...detached, tab:{ ...detached.tab, windowId:73 } }) }, { ok:true, placed:false });
+    refuseBounds = refuseMaximized = false;
+    assert.equal(await send({ type:'devOverlay.detached' }, { ...detached, frameId:3 }), undefined, 'Only the top frame');
+    assert.equal(await send({ type:'devOverlay.detached' }, { ...detached, url:'https://evil.test/ide/' }), undefined, 'Only Unqork pages');
+    overlayOn = false;
 
     // The window reads and runs its tab itself (src/popup/sse/tab.ts), so the background answers neither.
     const debuggerWindow = { url:'extension://test/sse.html?tab=9', frameId:0, tab:{ id:60 } };

@@ -123,6 +123,18 @@ async function run(firefoxMode) {
       assert.deepEqual(await page.evaluate(() => [window.sent.length, window.nativeExecutes]), [2, 1]);
     }
 
+    if (firefoxMode) {
+      // A popup the browser blocks says so on the page rather than leaving a click that did nothing.
+      await page.evaluate(() => { window.realOpen = window.open; window.open = () => null; });
+      await detach.click();
+      const blocked = page.locator('[data-unqlock-notice][role="alert"]');
+      await blocked.waitFor({ timeout:5000 });
+      assert.match(await blocked.textContent(), /blocked the detached dev overlay window/);
+      await blocked.click();
+      await page.evaluate(() => { window.open = window.realOpen; });
+      await hidden(page, 'false');
+    }
+
     // Detaching opens the same module in a named popup and minimizes the drawer here.
     let [popup] = await Promise.all([context.waitForEvent('page'), detach.click()]);
     await popup.waitForLoadState('domcontentloaded');
@@ -135,6 +147,9 @@ async function run(firefoxMode) {
     await popup.waitForFunction(covers, null, { timeout:5000 }).catch(() => {});
     const size = await popup.evaluate(() => [outerWidth, outerHeight, screen.availWidth, screen.availHeight]);
     assert(await popup.evaluate(covers), 'The detached window covers the screen: ' + size);
+    // Once loaded, it asks the background to place its window as the debugger's is; the stand-in places
+    // nothing, so the window fitted itself above.
+    if (firefoxMode) await popup.waitForFunction(() => window.sent.some(message => message.type === 'devOverlay.detached' && message.width > 0), null, { timeout:5000 });
     await hidden(page, 'true');
     assert.equal((await stored(page, 'ide-dev-overlay')).open, false);
 

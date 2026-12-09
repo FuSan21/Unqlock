@@ -33,6 +33,8 @@ export interface Messages {
   'devOverlay.state': { request: OverlayRequest; reply: { on: boolean } };
   'devOverlay.set': { request: OverlayRequest & { on: boolean }; reply: { on: boolean; needsAccess?: boolean } };
   'sse.open': { request: { width?: number; height?: number; left?: number; top?: number }; reply: object };
+  // From a detached dev overlay once loaded: its window is placed as the debugger's is.
+  'devOverlay.detached': { request: { width?: number; height?: number; left?: number; top?: number }; reply: { placed: boolean } };
   'floating.open': { request: object; reply: object };
   'floating.target': { request: object; reply: { tab: { id: number; url: string } } };
   'debug.execute': { request: { request: QuickRequest }; reply: { result?: QuickResult } };

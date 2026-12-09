@@ -192,55 +192,79 @@ export default defineBackground(() => {
     if (change.status === 'loading') api.storage.session.remove(sourceKey(tabId)).catch(() => {});
     if (change.status === 'complete') requestHosts(tabId).catch(() => {});
   });
-  // One debugger window per builder tab: a second click focuses it and moves it to the tab's module. Window IDs by tab live in session storage.
+  // Window placement shared by the Unqlock SSE debugger, which the background creates, and a detached dev
+  // overlay, which the builder page opens itself under a window name and reports once loaded. Both cover the
+  // screen: maximized, or full screen when the builder's window is, since macOS gives a full-screen window its
+  // own Space and a normal window opened from it lands on another one, out of sight. A browser that refuses a
+  // state gets the screen's work area the page reported, and each attempt is tried in turn.
+  type Placement = { state?: 'fullscreen' | 'maximized'; width?: number; height?: number; left?: number; top?: number };
+  async function placements(screen: Record<string, unknown>, sourceWindow?: number, size?: { width: number; height: number }) {
+    const number = (value: unknown, minimum: number) => typeof value === 'number' && Number.isFinite(value) && value >= minimum ? Math.round(value) : undefined;
+    const width = number(screen.width, 480) ?? size?.width, height = number(screen.height, 480) ?? size?.height;
+    const left = number(screen.left, -100000), top = number(screen.top, -100000);
+    const source = sourceWindow === undefined ? undefined : await api.windows.get(sourceWindow).catch(() => undefined);
+    const attempts: Placement[] = [...(source?.state === 'fullscreen' ? [{ state:'fullscreen' as const }] : []), { state:'maximized' }];
+    if (width !== undefined && height !== undefined) attempts.push({ width, height,
+      ...(number(screen.width, 480) !== undefined && left !== undefined ? { left } : {}), ...(number(screen.height, 480) !== undefined && top !== undefined ? { top } : {}) });
+    return attempts;
+  }
+  // Brings a window forward. Focus alone leaves a minimized window in the Dock or taskbar, so a click would seem
+  // to do nothing. False when the window is gone.
+  async function raise(windowId: number) {
+    try {
+      const current = await api.windows.get(windowId);
+      await api.windows.update(windowId, current.state === 'minimized' ? { state:'maximized', focused:true } : { focused:true });
+      return true;
+    } catch { return false; }
+  }
+  // Session-stored window IDs, read and written through the background's queue, so two at once lose nothing.
+  const readSession = async <T>(key: string, fallback: T) => ((await api.storage.session.get(key))[key] ?? fallback) as T;
+
+  // One debugger window per builder tab: a second click focuses it and moves it to the tab's module.
   const debuggerWindows = 'sse.windows';
-  // It opens maximized. A browser that refuses a maximized popup gets the screen's work area the page reported.
-  // The map of windows is read and written through the background's queue, so two at once lose nothing.
-  const readWindows = async () => ((await api.storage.session.get(debuggerWindows))[debuggerWindows] || {}) as Record<string, number>;
+  const readWindows = () => readSession<Record<string, number>>(debuggerWindows, {});
   async function openDebugger(tabId: number, screen: Record<string, unknown>, sourceWindow?: number) {
-    const windows = await readWindows();
-    const existing = windows[tabId];
-    if (existing !== undefined) {
-      let focused = false;
-      try {
-        // Focus alone leaves a minimized window in the Dock or taskbar, so a click would seem to do nothing.
-        const current = await api.windows.get(existing);
-        await api.windows.update(existing, current.state === 'minimized' ? { state:'maximized', focused:true } : { focused:true });
-        focused = true;
-      } catch {}
-      if (focused) {
-        // The window stays on its module as the tab moves; asking again brings it to the tab's.
-        try { await api.runtime.sendMessage({ type:'sse.follow', tab:tabId }); } catch {}
-        return;
-      }
+    const existing = (await readWindows())[tabId];
+    if (existing !== undefined && await raise(existing)) {
+      // The window stays on its module as the tab moves; asking again brings it to the tab's.
+      try { await api.runtime.sendMessage({ type:'sse.follow', tab:tabId }); } catch {}
+      return;
     }
     const url = api.runtime.getURL(SseDebugger.page) + '?tab=' + tabId;
-    const number = (value: unknown, minimum: number) => typeof value === 'number' && Number.isFinite(value) && value >= minimum ? Math.round(value) : undefined;
-    const width = number(screen.width, 480), height = number(screen.height, 480), left = number(screen.left, -100000), top = number(screen.top, -100000);
-    // macOS gives a full-screen window its own Space, and a normal window opened from it lands on another one,
-    // out of sight. From a full-screen builder the debugger opens full screen too, which macOS shows at once.
-    const source = sourceWindow === undefined ? undefined : await api.windows.get(sourceWindow).catch(() => undefined);
-    // Each attempt is tried in turn: a browser may refuse a state, and bounds off every screen.
-    const attempts: Parameters<typeof api.windows.create>[0][] = [
-      ...(source?.state === 'fullscreen' ? [{ url, type:'popup' as const, state:'fullscreen' as const }] : []),
-      { url, type:'popup', state:'maximized' },
-      { url, type:'popup', width:width ?? SseDebugger.size.width, height:height ?? SseDebugger.size.height,
-        ...(width !== undefined && left !== undefined ? { left } : {}), ...(height !== undefined && top !== undefined ? { top } : {}) },
-      { url, type:'popup' }
-    ];
+    // Without a usable work area, the debugger's own size; where every state and size is refused, a plain popup.
+    const attempts = [...await placements(screen, sourceWindow, SseDebugger.size), {}];
     let created: { id?: number } | undefined;
     let failure: unknown;
-    for (const options of attempts) {
-      try { created = await api.windows.create(options); break; } catch (error) { failure = error; }
+    for (const placement of attempts) {
+      try { created = await api.windows.create({ url, type:'popup', ...placement }); break; } catch (error) { failure = error; }
     }
     if (!created) throw new Error('The browser would not open the Unqlock SSE debugger window: ' + ((failure as Error)?.message || 'unknown error') + '.');
     if (created.id !== undefined) await api.storage.session.set({ [debuggerWindows]:{ ...await readWindows(), [tabId]:created.id } });
+  }
+
+  // A detached dev overlay's window is placed the first time it loads; a later load, as Detach moves it to
+  // another module, only raises it, so a window the user has since resized keeps its size.
+  const detachedWindows = 'devOverlay.windows';
+  async function placeDetached(windowId: number, openerTab: number | undefined, screen: Record<string, unknown>) {
+    const placed = await readSession<number[]>(detachedWindows, []);
+    if (placed.includes(windowId)) return raise(windowId);
+    const opener = openerTab === undefined ? undefined : await api.tabs.get(openerTab).catch(() => undefined);
+    for (const placement of await placements(screen, opener?.windowId)) {
+      try {
+        await api.windows.update(windowId, { ...placement, focused:true });
+        await api.storage.session.set({ [detachedWindows]:[...placed, windowId] });
+        return true;
+      } catch {}
+    }
+    return false;
   }
   api.windows?.onRemoved?.addListener(windowId => {
     serial(async () => {
       const windows = await readWindows();
       const kept = Object.fromEntries(Object.entries(windows).filter(([, id]) => id !== windowId));
       if (Object.keys(kept).length !== Object.keys(windows).length) await api.storage.session.set({ [debuggerWindows]:kept });
+      const detached = await readSession<number[]>(detachedWindows, []);
+      if (detached.includes(windowId)) await api.storage.session.set({ [detachedWindows]:detached.filter(id => id !== windowId) });
     }).catch(() => {});
   });
   api.runtime.onMessage.addListener((message, sender, respond) => {
@@ -309,6 +333,16 @@ export default defineBackground(() => {
         if (!(await overlayOptions()).debugger) throw new Error('The Unqlock SSE debugger is off.');
         await serial(() => openDebugger(sender.tab!.id!, { width:message.width, height:message.height, left:message.left, top:message.top }, sender.tab!.windowId));
         return { ok:true };
+      })());
+    }
+    // A detached dev overlay, once loaded, asks for its own window to be placed as the debugger's is. Only the
+    // sender's own window is touched; it answers placed:false where the browser refused, and the page fits itself.
+    if (message?.type === 'devOverlay.detached') {
+      if (sender.tab?.windowId === undefined || !onUnqork(topPage(sender))) return;
+      return reply(respond, (async () => {
+        if (!(await overlayOptions()).detach) throw new Error('Detach dev overlay is off.');
+        const { windowId, openerTabId } = sender.tab!;
+        return { ok:true, placed:await serial(() => placeDetached(windowId!, openerTabId, { width:message.width, height:message.height, left:message.left, top:message.top })) };
       })());
     }
     if (message?.type === 'prompt.describe' || message?.type === 'prompt.granted') {
