@@ -1,3 +1,7 @@
+## New in 1.10.1
+
+- **Debugger windows that open in view:** **Open in Unqlock debugger** and **Detach dev overlay** now open their window the same way: maximized, or full screen when the builder is full screen, where on macOS it used to open on another desktop, out of sight. Clicking either again brings back a minimized window rather than leaving it in the Dock or taskbar, and when the browser opens no window, or blocks the pop-up, the page says why.
+
 ## New in 1.10.0
 
 - **Site access, in one place:** Unqlock now works on Unqork's own sites from install, without asking each feature for access, and on a custom domain only once you allow it. If your browser holds access back, the home menu says so, pages that depend on it show **No access**, and controls that need it explain why and ask when clicked. Changes made in the browser's own settings show at once. The new **Site access** page lists every site with what the browser allows.

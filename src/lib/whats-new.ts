@@ -18,6 +18,9 @@ export interface Release {
 }
 
 export const releases: Release[] = [
+  { version:'1.10.1', date:'2026-12-10', items:[
+    { title:'Debugger windows that open in view', text:"**Open in Unqlock debugger** and **Detach dev overlay** now open their window the same way: maximized, or full screen when the builder is full screen, where on macOS it used to open on another desktop, out of sight. Clicking either again brings back a minimized window rather than leaving it in the Dock or taskbar, and when the browser opens no window, or blocks the pop-up, the page says why.", page:'quick-page' }
+  ] },
   { version:'1.10.0', date:'2026-12-09', items:[
     { title:"Site access, in one place", text:"Unqlock now works on Unqork's own sites from install, without asking each feature for access, and on a custom domain only once you allow it. If your browser holds access back, the home menu says so, pages that depend on it show **No access**, and controls that need it explain why and ask when clicked. Changes made in the browser's own settings show at once. The new **Site access** page lists every site with what the browser allows.", page:'access-page' },
     { title:"Collapse all containers", text:"a **Collapse all** button beside the canvas search collapses every container in the module, or expands them all again. **Containers when a module opens**, in **Canvas layout**, can open every module with its containers **All collapsed** or **All expanded**.", page:'layout-page' },
