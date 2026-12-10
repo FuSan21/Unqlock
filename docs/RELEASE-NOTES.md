@@ -1,3 +1,7 @@
+## New in 1.10.2
+
+- **Debugger window on macOS:** **Open in Unqlock debugger** now opens its window in Chrome on macOS, where clicking it could open nothing you could see. Both it and **Detach dev overlay** now open over the builder's own window and maximize from there, the same way on every browser and system.
+
 ## New in 1.10.1
 
 - **Debugger windows that open in view:** **Open in Unqlock debugger** and **Detach dev overlay** now open their window the same way: maximized, or full screen when the builder is full screen, where on macOS it used to open on another desktop, out of sight. Clicking either again brings back a minimized window rather than leaving it in the Dock or taskbar, and when the browser opens no window, or blocks the pop-up, the page says why.

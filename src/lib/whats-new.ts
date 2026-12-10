@@ -18,6 +18,9 @@ export interface Release {
 }
 
 export const releases: Release[] = [
+  { version:'1.10.2', date:'2026-12-10', items:[
+    { title:'Debugger window on macOS', text:"**Open in Unqlock debugger** now opens its window in Chrome on macOS, where clicking it could open nothing you could see. Both it and **Detach dev overlay** now open over the builder's own window and maximize from there, the same way on every browser and system.", page:'quick-page' }
+  ] },
   { version:'1.10.1', date:'2026-12-10', items:[
     { title:'Debugger windows that open in view', text:"**Open in Unqlock debugger** and **Detach dev overlay** now open their window the same way: maximized, or full screen when the builder is full screen, where on macOS it used to open on another desktop, out of sight. Clicking either again brings back a minimized window rather than leaving it in the Dock or taskbar, and when the browser opens no window, or blocks the pop-up, the page says why.", page:'quick-page' }
   ] },
