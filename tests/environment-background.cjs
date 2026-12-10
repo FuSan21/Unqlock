@@ -25,6 +25,8 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     let refuseBounds = false;
     // Window states by ID, for windows.get; the builder's window is 1.
     const windowStates = { 1:'normal' };
+    // Window bounds by ID, as windows.get reports them; the builder's window is on the second screen.
+    const windowBounds = { 1:{ left:1940, top:30, width:1800, height:1100 } };
     let openTabs = [];
     const injected = [];
     let floating;
@@ -106,7 +108,7 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
           popupWindows.push(options);
           return { id:++windowCount };
         },
-        get:async id => { if (closedWindows.has(id) || !(id in windowStates || id > 50)) throw new Error('No window with id: ' + id); return { id, state:windowStates[id] || 'normal' }; },
+        get:async id => { if (closedWindows.has(id) || !(id in windowStates || id > 50)) throw new Error('No window with id: ' + id); return { id, state:windowStates[id] || 'normal', ...windowBounds[id] }; },
         update:async (id, options) => {
           if (closedWindows.has(id)) throw new Error('No window with id: ' + id);
           if (options.state && options.state !== 'minimized' && refuseMaximized && windowStates[id] !== 'minimized') throw new Error('Invalid value for state');
@@ -392,50 +394,62 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     await settled();
     assert.deepEqual(overlayScripts(), ['unqlock-dev-overlay']);
 
-    // Open in Unqlock debugger: one window per builder tab, maximized; a second click focuses it.
+    // Open in Unqlock debugger: one window per builder tab, created over the builder's own window, which is known
+    // to be on screen, and only then maximized, since Chrome on macOS accepts a maximized popup it cannot show.
     const builder = { url:'https://first-staging.unqork.io/ide/builder/workspaces/w/modules/646125c9ce236b1c9e80986d', frameId:0, tab:{ id:9, windowId:1 } };
     const workArea = { left:1920, top:0, width:2560, height:1400 };
     const windowsBefore = popupWindows.length;
     assert.equal((await send({ type:'sse.open', ...workArea }, builder)).ok, true);
-    const opened = popupWindows.at(-1);
-    assert.deepEqual(JSON.parse(JSON.stringify(opened)), { url:'extension://test/sse.html?tab=9', type:'popup', state:'maximized' });
+    assert.deepEqual(plain(popupWindows.at(-1)), { url:'extension://test/sse.html?tab=9', type:'popup', ...windowBounds[1] });
+    assert.deepEqual(plain(focused.at(-1)), [windowCount, { state:'maximized', focused:true }]);
+    // A second click focuses it,
     assert.equal((await send({ type:'sse.open' }, builder)).ok, true);
     assert.equal(popupWindows.length, windowsBefore + 1, 'A second click focuses the open window');
-    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [windowCount, { focused:true }]);
+    assert.deepEqual(plain(focused.at(-1)), [windowCount, { focused:true }]);
     // and brings it to the module the tab is on.
-    assert.deepEqual(JSON.parse(JSON.stringify(broadcasts.at(-1))), { type:'sse.follow', tab:9 });
-    // A minimized window is restored as well as focused, or the click would seem to do nothing.
+    assert.deepEqual(plain(broadcasts.at(-1)), { type:'sse.follow', tab:9 });
+    // A minimized window is restored and placed again, or the click would seem to do nothing.
     windowStates[windowCount] = 'minimized';
-    assert.equal((await send({ type:'sse.open' }, builder)).ok, true);
+    const raisedFrom = focused.length;
+    assert.equal((await send({ type:'sse.open', ...workArea }, builder)).ok, true);
     assert.equal(popupWindows.length, windowsBefore + 1);
-    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [windowCount, { state:'maximized', focused:true }]);
+    assert.deepEqual(plain(focused.slice(raisedFrom)), [
+      [windowCount, { state:'normal' }], [windowCount, { ...windowBounds[1], focused:true }],
+      [windowCount, { state:'maximized', focused:true }], [windowCount, { focused:true }]
+    ]);
+    delete windowStates[windowCount];
     const closeDebugger = async () => {
       closedWindows.add(windowCount);
       events['removed-window'](windowCount);
       await new Promise(resolve => setTimeout(resolve, 0));
     };
     await closeDebugger();
-    // Where a maximized popup is refused, it covers the work area the page reported, on that page's screen.
+    // Without the builder window's bounds, it covers the work area the page reported, on that page's screen;
+    // a browser that refuses to maximize leaves it there.
+    const builderBounds = windowBounds[1];
+    delete windowBounds[1];
     refuseMaximized = true;
     assert.equal((await send({ type:'sse.open', ...workArea }, builder)).ok, true);
     assert.equal(popupWindows.length, windowsBefore + 2, 'A closed window is opened again');
-    assert.deepEqual(JSON.parse(JSON.stringify(popupWindows.at(-1))), { url:'extension://test/sse.html?tab=9', type:'popup', ...workArea });
+    assert.deepEqual(plain(popupWindows.at(-1)), { url:'extension://test/sse.html?tab=9', type:'popup', ...workArea });
+    refuseMaximized = false;
     await closeDebugger();
     // Without a usable work area, the fallback size.
     assert.equal((await send({ type:'sse.open', width:'wide' }, builder)).ok, true);
-    assert.deepEqual(JSON.parse(JSON.stringify(popupWindows.at(-1))), { url:'extension://test/sse.html?tab=9', type:'popup', width:1280, height:800 });
+    assert.deepEqual(plain(popupWindows.at(-1)), { url:'extension://test/sse.html?tab=9', type:'popup', width:1280, height:800 });
     await closeDebugger();
-    // Where bounds are refused too, a plain popup.
+    // Where bounds are refused too, a plain popup, still maximized after.
+    windowBounds[1] = builderBounds;
     refuseBounds = true;
     assert.equal((await send({ type:'sse.open', ...workArea }, builder)).ok, true);
-    assert.deepEqual(JSON.parse(JSON.stringify(popupWindows.at(-1))), { url:'extension://test/sse.html?tab=9', type:'popup' });
+    assert.deepEqual(plain(popupWindows.at(-1)), { url:'extension://test/sse.html?tab=9', type:'popup' });
+    assert.deepEqual(plain(focused.at(-1)), [windowCount, { state:'maximized', focused:true }]);
     refuseBounds = false;
     await closeDebugger();
-    refuseMaximized = false;
     // From a full-screen builder window, as on a macOS full-screen Space, the debugger opens full screen too.
     windowStates[1] = 'fullscreen';
     assert.equal((await send({ type:'sse.open', ...workArea }, builder)).ok, true);
-    assert.deepEqual(JSON.parse(JSON.stringify(popupWindows.at(-1))), { url:'extension://test/sse.html?tab=9', type:'popup', state:'fullscreen' });
+    assert.deepEqual(plain(popupWindows.at(-1)), { url:'extension://test/sse.html?tab=9', type:'popup', state:'fullscreen' });
     await closeDebugger();
     windowStates[1] = 'normal';
     // When the browser opens no window at all, the page is told why rather than left with a click that did nothing.
@@ -452,14 +466,15 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     debuggerOn = true;
 
     // A detached dev overlay, opened by the builder page itself, asks once loaded for its window to be placed the
-    // same way: maximized, full screen beside a full-screen builder, the work area where a state is refused.
+    // same way: over the opener's window or the work area, then maximized, or full screen beside a full-screen builder.
     // Its opener tab (9) is in window 3.
     const detached = { ...builder, tab:{ id:20, windowId:70, openerTabId:9 } };
     overlayOn = false;
     assert.equal((await send({ type:'devOverlay.detached', ...workArea }, detached)).ok, false, 'Not while Detach is off');
     overlayOn = true;
+    const detachedFrom = focused.length;
     assert.deepEqual({ ...await send({ type:'devOverlay.detached', ...workArea }, detached) }, { ok:true, placed:true });
-    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [70, { state:'maximized', focused:true }]);
+    assert.deepEqual(plain(focused.slice(detachedFrom)), [[70, { ...workArea, focused:true }], [70, { state:'maximized', focused:true }]]);
     // A later load, as Detach moves it to another module, only raises it, so a size the user chose is kept,
     windowStates[70] = 'normal';
     const placedBefore = focused.length;
@@ -467,8 +482,9 @@ const background = fs.readFileSync(path.join(__dirname, '../dist/chrome/backgrou
     assert.deepEqual(JSON.parse(JSON.stringify(focused.slice(placedBefore))), [[70, { focused:true }]]);
     // and restores it when minimized.
     windowStates[70] = 'minimized';
+    const restoredFrom = focused.length;
     await send({ type:'devOverlay.detached', ...workArea }, detached);
-    assert.deepEqual(JSON.parse(JSON.stringify(focused.at(-1))), [70, { state:'maximized', focused:true }]);
+    assert.deepEqual(plain(focused.slice(restoredFrom)), [[70, { state:'normal' }], [70, { ...workArea, focused:true }], [70, { state:'maximized', focused:true }], [70, { focused:true }]]);
     // A closed window is forgotten, so a new one under the same ID would be placed again.
     closedWindows.add(70);
     events['removed-window'](70);
